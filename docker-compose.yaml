@@ -1,7 +1,4 @@
-# ==============================================================================
-# 5G Standalone (SA) Core & UERANSIM Platform - Docker Compose
-# Standard: 3GPP Release 16 / Release 17 Standalone Architecture
-# ==============================================================================
+# 5G Standalone (SA) Core & UERANSIM Platform
 
 networks:
   5g_sa_net:
@@ -18,9 +15,7 @@ volumes:
     name: 5g_mongo_data
 
 services:
-  # ----------------------------------------------------------------------------
-  # 1. Subscriber Database: MongoDB
-  # ----------------------------------------------------------------------------
+  # Subscriber database
   mongodb:
     image: mongo:6.0
     container_name: mongodb
@@ -33,9 +28,7 @@ services:
       5g_sa_net:
         ipv4_address: 10.5.0.2
 
-  # ----------------------------------------------------------------------------
-  # 2. Network Repository Function (NRF) - Service Registration & Discovery (SBI)
-  # ----------------------------------------------------------------------------
+  # NRF - Service Registration & Discovery (SBI)
   open5gs-nrf:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-nrf
@@ -49,9 +42,7 @@ services:
     depends_on:
       - mongodb
 
-  # ----------------------------------------------------------------------------
-  # 3. Unified Data Repository (UDR) - Storage Adapter for MongoDB
-  # ----------------------------------------------------------------------------
+  # UDR - Storage Adapter for MongoDB
   open5gs-udr:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-udr
@@ -66,9 +57,7 @@ services:
       - open5gs-nrf
       - mongodb
 
-  # ----------------------------------------------------------------------------
-  # 4. Unified Data Management (UDM) - Subscriber Data & Authentication Vectors
-  # ----------------------------------------------------------------------------
+  # UDM - Subscriber Data & Authentication Vectors
   open5gs-udm:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-udm
@@ -83,9 +72,7 @@ services:
       - open5gs-nrf
       - open5gs-udr
 
-  # ----------------------------------------------------------------------------
-  # 5. Authentication Server Function (AUSF) - 5G-AKA Authentication
-  # ----------------------------------------------------------------------------
+  # AUSF - 5G-AKA Authentication
   open5gs-ausf:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-ausf
@@ -100,9 +87,7 @@ services:
       - open5gs-nrf
       - open5gs-udm
 
-  # ----------------------------------------------------------------------------
-  # 6. Policy Control Function (PCF) - QoS (5QI) and Routing Policies
-  # ----------------------------------------------------------------------------
+  # PCF - Policy & QoS Control
   open5gs-pcf:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-pcf
@@ -116,9 +101,7 @@ services:
     depends_on:
       - open5gs-nrf
 
-  # ----------------------------------------------------------------------------
-  # 7. Access and Mobility Management Function (AMF) - N1/NAS & N2/NGAP Entrypoint
-  # ----------------------------------------------------------------------------
+  # AMF - Access & Mobility Management (N1/NAS & N2/NGAP)
   open5gs-amf:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-amf
@@ -135,9 +118,7 @@ services:
       - open5gs-nrf
       - open5gs-ausf
 
-  # ----------------------------------------------------------------------------
-  # 8. Session Management Function (SMF) - PDU Sessions & UPF Control (N4/PFCP)
-  # ----------------------------------------------------------------------------
+  # SMF - Session Management & UPF Control (N4/PFCP)
   open5gs-smf:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-smf
@@ -152,9 +133,7 @@ services:
       - open5gs-nrf
       - open5gs-pcf
 
-  # ----------------------------------------------------------------------------
-  # 9. User Plane Function (UPF) - User Data Forwarding (N3/GTP-U) & Data Network
-  # ----------------------------------------------------------------------------
+  # UPF - User Data Forwarding (N3/GTP-U)
   open5gs-upf:
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-upf
@@ -174,9 +153,7 @@ services:
     depends_on:
       - open5gs-smf
 
-  # ----------------------------------------------------------------------------
-  # 10. Open5GS WebUI - Graphical Subscriber Management Interface
-  # ----------------------------------------------------------------------------
+  # Open5GS WebUI - Management Interface
   open5gs-webui:
     image: gradiant/open5gs-webui:2.7.0
     container_name: open5gs-webui
@@ -191,9 +168,7 @@ services:
     depends_on:
       - mongodb
 
-  # ----------------------------------------------------------------------------
-  # 11. UERANSIM gNodeB (Emulated 5G Base Station) - Phase 3 (Radio Emulation)
-  # ----------------------------------------------------------------------------
+  # UERANSIM gNodeB (Base Station)
   ueransim-gnb:
     image: gradiant/ueransim:3.2.6
     container_name: ueransim-gnb
@@ -209,9 +184,7 @@ services:
       - open5gs-amf
       - open5gs-upf
 
-  # ----------------------------------------------------------------------------
-  # 12. UERANSIM User Equipment (UE) - Phase 3 (Terminal Emulation)
-  # ----------------------------------------------------------------------------
+  # UERANSIM User Equipment (UE)
   ueransim-ue:
     image: gradiant/ueransim:3.2.6
     container_name: ueransim-ue

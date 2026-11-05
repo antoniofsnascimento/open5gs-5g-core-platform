@@ -1,7 +1,4 @@
-# ==============================================================================
-# Open5GS NRF (Network Repository Function) Configuration
-# 3GPP TS 23.501, TS 29.510 (SBI Discovery)
-# ==============================================================================
+# Open5GS NRF configuration (3GPP TS 23.501, TS 29.510)
 
 logger:
   level: info

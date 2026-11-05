@@ -1,25 +1,18 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Script: validate_environment.sh
-# Purpose: Validates system requirements and Docker environment for 5G SA Platform
-# Milestone: Phase 1 Environment Verification
-# ==============================================================================
+# Pre-flight environment check for 5G SA platform
 
 set -euo pipefail
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-echo -e "${BLUE}=====================================================${NC}"
-echo -e "${BLUE}  5G SA Platform - Pre-Flight Environment Validator ${NC}"
-echo -e "${BLUE}=====================================================${NC}"
+echo -e "${BLUE}5G SA Platform - Environment Verification${NC}"
 
 ALL_CHECKS_PASSED=true
 
-# 1. Check RAM Capacity (Minimum 8 GB required for multi-NF stack)
+# 1. Check RAM Capacity (minimum 8 GB required for multi-NF stack)
 echo -n "[1/5] Checking System Memory (RAM >= 8 GB)... "
 TOTAL_RAM_GB=0
 if [[ "$OSTYPE" == "darwin"* ]]; then
@@ -76,11 +69,10 @@ else
     ALL_CHECKS_PASSED=false
 fi
 
-echo -e "${BLUE}-----------------------------------------------------${NC}"
 if [ "$ALL_CHECKS_PASSED" = true ]; then
-    echo -e "${GREEN}>>> ALL PHASE 1 ENVIRONMENT CRITERIA ARE MET! <<<${NC}"
+    echo -e "${GREEN}Environment verification completed successfully.${NC}"
     exit 0
 else
-    echo -e "${RED}>>> ONE OR MORE CRITERIA FAILED. Review errors above. <<<${NC}"
+    echo -e "${RED}Environment verification failed. Please check errors above.${NC}"
     exit 1
 fi

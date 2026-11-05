@@ -1,8 +1,4 @@
-# ==============================================================================
-# UERANSIM User Equipment (UE) Configuration
-# 3GPP TS 24.501 (NAS Signaling: Registration, PDU Session Establishment)
-# 3GPP TS 33.501 (Security / 5G-AKA)
-# ==============================================================================
+# UERANSIM UE configuration (3GPP TS 24.501, TS 33.501)
 
 # IMSI Number (SUPI format)
 supi: 'imsi-999700000000001'

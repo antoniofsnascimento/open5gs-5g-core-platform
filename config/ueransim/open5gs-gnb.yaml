@@ -1,7 +1,4 @@
-# ==============================================================================
-# UERANSIM gNodeB Configuration
-# 3GPP TS 38.413 (NGAP), TS 38.414 (User Plane Transport GTP-U)
-# ==============================================================================
+# UERANSIM gNodeB configuration (3GPP TS 38.413, TS 38.414)
 
 mcc: '999'          # Mobile Country Code (Test PLMN)
 mnc: '70'           # Mobile Network Code

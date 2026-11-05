@@ -1,7 +1,4 @@
-# ==============================================================================
-# Open5GS AUSF (Authentication Server Function) Configuration
-# 3GPP TS 23.501, TS 29.509 (5G-AKA)
-# ==============================================================================
+# Open5GS AUSF configuration (3GPP TS 23.501, TS 29.509)
 
 logger:
   level: info

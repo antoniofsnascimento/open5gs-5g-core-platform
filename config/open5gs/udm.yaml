@@ -1,7 +1,4 @@
-# ==============================================================================
-# Open5GS UDM (Unified Data Management) Configuration
-# 3GPP TS 23.501, TS 29.503
-# ==============================================================================
+# Open5GS UDM configuration (3GPP TS 23.501, TS 29.503)
 
 logger:
   level: info

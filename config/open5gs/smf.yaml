@@ -1,7 +1,4 @@
-# ==============================================================================
-# Open5GS SMF (Session Management Function) Configuration
-# 3GPP TS 23.501, TS 29.244 (PFCP)
-# ==============================================================================
+# Open5GS SMF configuration (3GPP TS 23.501, TS 29.244)
 
 logger:
   level: info

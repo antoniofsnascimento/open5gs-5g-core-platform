@@ -1,7 +1,4 @@
-# ==============================================================================
-# Open5GS UPF (User Plane Function) Configuration
-# 3GPP TS 23.501, TS 29.281 (GTP-U)
-# ==============================================================================
+# Open5GS UPF configuration (3GPP TS 23.501, TS 29.281)
 
 logger:
   level: info

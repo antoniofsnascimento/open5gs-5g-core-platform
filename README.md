@@ -125,16 +125,13 @@ chmod +x scripts/validate_environment.sh
 
 ### Pre-flight Validator Output
 ```text
-=====================================================
-  5G SA Platform - Pre-Flight Environment Validator 
-=====================================================
+5G SA Platform - Environment Verification
 [1/5] Checking System Memory (RAM >= 8 GB)... PASS (16 GB available)
 [2/5] Checking Docker CLI... PASS (v28.3.3)
 [3/5] Checking Docker Compose Plugin... PASS (v2.39.2-desktop.1)
 [4/5] Checking Docker Daemon Status... PASS (Daemon running and responsive)
 [5/5] Executing Test Container (Alpine Linux)... PASS (Container engine operational, Arch: aarch64)
------------------------------------------------------
->>> ALL PHASE 1 ENVIRONMENT CRITERIA ARE MET! <<<
+Environment verification completed successfully.
 ```
 
 Validate the Docker Compose manifest syntax:

@@ -1,7 +1,4 @@
-# ==============================================================================
-# Open5GS AMF (Access and Mobility Management Function) Configuration
-# 3GPP TS 23.501, TS 38.413 (NGAP), TS 24.501 (NAS)
-# ==============================================================================
+# Open5GS AMF configuration (3GPP TS 23.501, TS 38.413, TS 24.501)
 
 logger:
   level: info
