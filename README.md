@@ -1,12 +1,12 @@
 # 5G Standalone (SA) Emulation Platform (Open5GS + UERANSIM)
 
-Repository for Practical Work 2 (TP2) of the **Mobile Communications Networks and Services** course (*Redes e Serviços de Comunicações Móveis - RSCM*), Master in Informatics Engineering (MEI) / Degree in Informatics Engineering (LEI), **University of Trás-os-Montes e Alto Douro (UTAD)**, Academic Year 2026/2027.
+An end-to-end cloud-native platform emulating a 3GPP Release 16/17 **5G Standalone (5G SA)** cellular telecommunications network, operating without physical radio hardware through containerized microservices and software-defined radio endpoints.
 
 ---
 
 ## 1. Overview and Architecture
 
-The objective of this platform is to deploy, operate, and analyze an end-to-end **5G Standalone (5G SA)** cellular network adhering to 3GPP Release 16/17 standards, completely hardware-free, leveraging containerized microservices.
+The objective of this platform is to deploy, operate, and analyze an end-to-end 5G SA cellular network, providing complete observability over the 5G Service-Based Architecture (SBA), control plane signaling, and user plane packet forwarding.
 
 ### System Topology
 
@@ -37,37 +37,36 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
 
 ---
 
-## 2. Weekly Implementation Milestones (TP2)
+## 2. Implementation Phases & Roadmap
 
-* [x] **Week 8 — 5G SA Architecture & Docker Environment Setup**
-  * Hardware requirements confirmed: 16 GB RAM available (min. 8 GB required by protocol).
-  * Docker Engine (v28.3+) and Docker Compose (v2.39+) validated via pre-flight script.
-  * Modular Docker Compose stack created with dedicated subnet `10.5.0.0/16`.
-  * Architecture specifications and Decision Records formalised ([ADR-001](docs/adr/0001-5g-sa-core-architecture-docker-containerization.md)).
-* [ ] **Week 9 — Open5GS Core Deployment & Subscriber Provisioning**
+* [x] **Phase 1 — 5G SA Architecture & Containerized Environment Setup**
+  * Hardware verification: 16 GB RAM validated (minimum 8 GB required for multi-NF stack).
+  * Container engine validated (Docker v28.3+ & Docker Compose v2.39+).
+  * Modular Docker Compose stack initialized with dedicated subnet `10.5.0.0/16`.
+  * Architecture specifications and formal decisions documented ([ADR-001](docs/adr/0001-5g-sa-core-architecture-docker-containerization.md)).
+* [ ] **Phase 2 — Open5GS Core Deployment & Subscriber Provisioning**
   * Core orchestration with `docker compose up -d`.
   * Open5GS WebUI access on port 9999.
   * Subscriber provisioning in MongoDB (IMSI, Milenage $K_i$, $OP_c$, S-NSSAI slice).
-* [ ] **Week 10 — UERANSIM gNodeB, UE & First Registration**
+* [ ] **Phase 3 — UERANSIM gNodeB, UE & First Registration (Attach)**
   * Integration of emulated gNodeB (`ueransim-gnb`) connecting over N2/SCTP.
   * Integration of emulated UE (`ueransim-ue`) initiating 5G-AKA authentication.
   * Attach procedure validation (`Registration Accept` in core logs).
-* [ ] **Week 11 — Signaling Capture & Analysis (NAS/NGAP)**
+* [ ] **Phase 4 — Signaling Capture & Protocol Analysis (NAS/NGAP)**
   * Wireshark / `tshark` capture on bridge interface `5g_sa_net`.
   * Isolation of `Registration Request`, `Authentication Request/Response`, `Security Mode Command/Complete`, and `PDU Session Establishment`.
-  * **Milestone Deliverable**: Annotated PCAP capture.
-* [ ] **Week 12 — QoS & 5QI Traffic Differentiation**
+  * Annotated PCAP trace artifact.
+* [ ] **Phase 5 — QoS & 5QI Traffic Differentiation**
   * Multi-flow simulation (Voice 5QI 1 vs. Video 5QI 4 / Best-Effort 5QI 9).
   * Throughput, latency, and jitter benchmark using `iperf3` and `ping`.
-* [ ] **Week 13 — Mobility & Intra-AMF Handover**
+* [ ] **Phase 6 — Mobility & Intra-AMF Handover**
   * Configuration of secondary gNodeB (`ueransim-gnb2`).
   * Execution of intra-AMF Xn/N2 handover without session drop.
-* [ ] **Week 14 — Security Audit & Troubleshooting Consolidation**
+* [ ] **Phase 7 — Security Audit (5G-AKA) & Verification**
   * Deep-dive audit of 5G-AKA keys ($K_{AUSF}$, $K_{SEAF}$, $K_{AMF}$) and NAS ciphering/integrity.
-  * Preparation for final defense checklist.
-* [ ] **Week 15 — Final Reports & Live Demonstration**
-  * Final submission of TP1 and TP2 reports.
-  * 10-minute presentation and live end-to-end demonstration.
+* [ ] **Phase 8 — End-to-End Evaluation & Demonstration**
+  * Final consolidated system validation and verification report.
+  * Live end-to-end demonstration.
 
 ---
 
@@ -109,15 +108,15 @@ open5gs-5g-core-platform/
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
 ├── scripts/
 │   └── validate_environment.sh    # Pre-flight environment validator
-└── captures/                      # Storage for Wireshark captures (Week 11 PCAP)
+└── captures/                      # Storage for Wireshark captures (Phase 4 PCAP)
     └── .gitkeep
 ```
 
 ---
 
-## 5. Week 8 Validation Guide
+## 5. Phase 1 Validation Guide
 
-To verify that all completion criteria for Week 8 are satisfied on your machine, run the pre-flight validator:
+To verify that all completion criteria for Phase 1 are satisfied on your machine, run the pre-flight validator:
 
 ```bash
 chmod +x scripts/validate_environment.sh
@@ -127,7 +126,7 @@ chmod +x scripts/validate_environment.sh
 ### Pre-flight Validator Output
 ```text
 =====================================================
-  RSCM TP2 - 5G SA Environment Pre-Flight Validator 
+  5G SA Platform - Pre-Flight Environment Validator 
 =====================================================
 [1/5] Checking System Memory (RAM >= 8 GB)... PASS (16 GB available)
 [2/5] Checking Docker CLI... PASS (v28.3.3)
@@ -135,7 +134,7 @@ chmod +x scripts/validate_environment.sh
 [4/5] Checking Docker Daemon Status... PASS (Daemon running and responsive)
 [5/5] Executing Test Container (Alpine Linux)... PASS (Container engine operational, Arch: aarch64)
 -----------------------------------------------------
->>> ALL WEEK 8 COMPLETION CRITERIA ARE MET! <<<
+>>> ALL PHASE 1 ENVIRONMENT CRITERIA ARE MET! <<<
 ```
 
 Validate the Docker Compose manifest syntax:

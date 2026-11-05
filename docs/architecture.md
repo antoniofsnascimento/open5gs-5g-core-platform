@@ -1,14 +1,10 @@
 # 5G Standalone (SA) Architecture and Technical Specification
 
-Course: **Redes e Serviços de Comunicações Móveis (RSCM)**  
-Institution: **Universidade de Trás-os-Montes e Alto Douro (UTAD)** — 2026/2027  
-Academic Level: Master in Informatics Engineering (MEI) / Degree in Informatics Engineering (LEI)
-
 ---
 
 ## 1. High-Level Architecture Topology
 
-Practical Work 2 implements a complete **5G Standalone (SA, 3GPP Option 2)** network. Unlike 5G Non-Standalone (NSA) architectures that rely on an LTE Evolved Packet Core (EPC) and an eNodeB master anchor, 5G SA operates exclusively with a native 5G Core (5GC) and Next-Generation Radio Access Network (NG-RAN).
+This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** network. Unlike 5G Non-Standalone (NSA) architectures that rely on an LTE Evolved Packet Core (EPC) and an eNodeB master anchor, 5G SA operates exclusively with a native 5G Core (5GC) and Next-Generation Radio Access Network (NG-RAN).
 
 ```
                       +-------------------------------------------------------+

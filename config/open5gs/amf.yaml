@@ -1,7 +1,6 @@
 # ==============================================================================
 # Open5GS AMF (Access and Mobility Management Function) Configuration
 # 3GPP TS 23.501, TS 38.413 (NGAP), TS 24.501 (NAS)
-# Course: RSCM - MEI/LEI UTAD 2026/2027
 # ==============================================================================
 
 logger:
@@ -41,5 +40,5 @@ amf:
     integrity_order: [ NIA2, NIA1, NIA0 ]
     ciphering_order: [ NEA0, NEA1, NEA2 ]
   network_name:
-    full: "UTAD 5G Standalone Core"
-    short: "UTAD5G"
+    full: "5G Standalone Private Core"
+    short: "5G-SA"

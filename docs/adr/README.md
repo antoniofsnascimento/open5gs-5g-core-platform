@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs)
 
-This directory contains the formal Architecture Decision Records for Practical Work 2 (TP2 - 5G Standalone Network Emulation).
+This directory contains the formal Architecture Decision Records for the 5G Standalone (5G SA) Network Emulation Platform.
 
 ## Index of Records
 

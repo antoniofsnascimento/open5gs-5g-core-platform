@@ -3,19 +3,19 @@
 * **Status**: Accepted
 * **Date**: 2026-11-05
 * **Author**: Antonio Nascimento
-* **Context**: Practical Work 2 (TP2) — Redes e Serviços de Comunicações Móveis (RSCM) 2026/2027
+* **Context**: 5G Standalone Cellular Platform Architecture Selection
 
 ---
 
 ## 1. Context and Problem Statement
 
-Following the completion of Practical Work 1 (TP1) focused on AT command Hayes emulation and modem interfaces, Practical Work 2 (TP2) requires building, operating, and analyzing an end-to-end cellular telecommunications network. 
+Following the completion of the AT command Hayes cellular modem interface, this project requires building, operating, and analyzing an end-to-end 5G cellular telecommunications network. 
 
-The laboratory environment must:
+The emulation environment must:
 1. Run without physical radio hardware (hardware-free emulation).
 2. Faithfully represent real-world cellular carrier architectures (3GPP Release 16/17).
 3. Allow packet-level inspection of signaling protocols (NGAP, NAS, PFCP, GTP-U, HTTP/2 SBI).
-4. Run reproducibly on developer workstations with a minimum of 8 GB RAM.
+4. Run reproducibly on workstations with a minimum of 8 GB RAM.
 
 We must decide whether to adopt a 5G Non-Standalone (NSA, Option 3x) or 5G Standalone (SA, Option 2) topology, and determine the virtualization strategy (bare-metal installation, monolithic Virtual Machines, or containerized microservices).
 
@@ -23,7 +23,7 @@ We must decide whether to adopt a 5G Non-Standalone (NSA, Option 3x) or 5G Stand
 
 ## 2. Decision Drivers
 
-* **Protocol Alignment**: Fulfill all learning objectives of UTAD RSCM Practical Work 2 (signaling inspection, 5QI QoS, intra-AMF handover, 5G-AKA authentication).
+* **Architectural Completeness**: Provide a complete, native 5G control plane and user plane pipeline (signaling inspection, 5QI QoS, intra-AMF handover, 5G-AKA authentication).
 * **Isolation and Modularity**: Each 3GPP Network Function (AMF, SMF, UPF, AUSF, UDM, UDR, PCF, NRF) should operate independently, mirroring a cloud-native Service-Based Architecture (SBA).
 * **Determinism and Reproducibility**: Network addresses, routing tables, and interface bindings must be static and predictable across evaluation environments.
 * **Resource Footprint**: The solution must run reliably within the specified 8 GB to 16 GB RAM envelope without overwhelming the host CPU.
@@ -63,7 +63,7 @@ We decided to implement **Option C: 5G Standalone (SA, 3GPP Option 2)** orchestr
 ### Positive
 * **Full Observability**: All inter-NF HTTP/2 REST calls and N2/N3 traffic travel across `5g_sa_net`, allowing Wireshark / `tshark` captures on a single bridge interface.
 * **Rapid Bootstrapping**: Complete 5G core boots in under 10 seconds.
-* **Clean Decoupling**: RAN and Core are isolated, enabling testing of multi-gNB topologies and mobility (intra-AMF handover) in Week 13 without reconfiguring core NFs.
+* **Clean Decoupling**: RAN and Core are isolated, enabling testing of multi-gNB topologies and mobility (intra-AMF handover) during mobility testing phases without reconfiguring core NFs.
 
 ### Negative / Tradeoffs
 * **Kernel Device Requirements**: UPF and UE require Linux TUN/TAP devices (`/dev/net/tun`) and elevated capabilities (`cap_add: [NET_ADMIN]`). Docker Desktop on macOS must provide Linux VM support for TUN devices.

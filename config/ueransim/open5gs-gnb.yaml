@@ -1,7 +1,6 @@
 # ==============================================================================
 # UERANSIM gNodeB Configuration
 # 3GPP TS 38.413 (NGAP), TS 38.414 (User Plane Transport GTP-U)
-# Course: RSCM - MEI/LEI UTAD 2026/2027
 # ==============================================================================
 
 mcc: '999'          # Mobile Country Code (Test PLMN)

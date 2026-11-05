@@ -1,6 +1,5 @@
 # ==============================================================================
 # 5G Standalone (SA) Core & UERANSIM Platform - Docker Compose
-# Course: Redes e Serviços de Comunicações Móveis (RSCM) - UTAD 2026/2027
 # Standard: 3GPP Release 16 / Release 17 Standalone Architecture
 # ==============================================================================
 
@@ -193,7 +192,7 @@ services:
       - mongodb
 
   # ----------------------------------------------------------------------------
-  # 11. UERANSIM gNodeB (Emulated 5G Base Station) - Activated in Week 10
+  # 11. UERANSIM gNodeB (Emulated 5G Base Station) - Phase 3 (Radio Emulation)
   # ----------------------------------------------------------------------------
   ueransim-gnb:
     image: gradiant/ueransim:3.2.6
@@ -211,7 +210,7 @@ services:
       - open5gs-upf
 
   # ----------------------------------------------------------------------------
-  # 12. UERANSIM User Equipment (UE) - Activated in Week 10
+  # 12. UERANSIM User Equipment (UE) - Phase 3 (Terminal Emulation)
   # ----------------------------------------------------------------------------
   ueransim-ue:
     image: gradiant/ueransim:3.2.6

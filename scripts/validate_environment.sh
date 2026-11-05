@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script: validate_environment.sh
-# Purpose: Validates system requirements and Docker environment for RSCM TP2
-# Course: Redes e Serviços de Comunicações Móveis (RSCM) - UTAD 2026/2027
-# Milestone: Week 8 Completion Check
+# Purpose: Validates system requirements and Docker environment for 5G SA Platform
+# Milestone: Phase 1 Environment Verification
 # ==============================================================================
 
 set -euo pipefail
@@ -15,12 +14,12 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 echo -e "${BLUE}=====================================================${NC}"
-echo -e "${BLUE}  RSCM TP2 - 5G SA Environment Pre-Flight Validator ${NC}"
+echo -e "${BLUE}  5G SA Platform - Pre-Flight Environment Validator ${NC}"
 echo -e "${BLUE}=====================================================${NC}"
 
 ALL_CHECKS_PASSED=true
 
-# 1. Check RAM Capacity (Minimum 8 GB required by course protocol)
+# 1. Check RAM Capacity (Minimum 8 GB required for multi-NF stack)
 echo -n "[1/5] Checking System Memory (RAM >= 8 GB)... "
 TOTAL_RAM_GB=0
 if [[ "$OSTYPE" == "darwin"* ]]; then
@@ -79,7 +78,7 @@ fi
 
 echo -e "${BLUE}-----------------------------------------------------${NC}"
 if [ "$ALL_CHECKS_PASSED" = true ]; then
-    echo -e "${GREEN}>>> ALL WEEK 8 COMPLETION CRITERIA ARE MET! <<<${NC}"
+    echo -e "${GREEN}>>> ALL PHASE 1 ENVIRONMENT CRITERIA ARE MET! <<<${NC}"
     exit 0
 else
     echo -e "${RED}>>> ONE OR MORE CRITERIA FAILED. Review errors above. <<<${NC}"
