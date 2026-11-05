@@ -1,0 +1,27 @@
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# IDE and Editor configurations
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Docker volume data and temporary logs
+data/
+mongo-data/
+*.log
+*.pid
+*.sock
+
+# Wireshark temporary captures (except annotated deliverables under captures/)
+captures/tmp_*.pcap
+captures/tmp_*.pcapng
+*.tmp
+
+# System and OS artifacts
+*.pyc
+__pycache__/

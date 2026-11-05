@@ -1,0 +1,232 @@
+# ==============================================================================
+# 5G Standalone (SA) Core & UERANSIM Platform - Docker Compose
+# Course: Redes e Serviços de Comunicações Móveis (RSCM) - UTAD 2026/2027
+# Standard: 3GPP Release 16 / Release 17 Standalone Architecture
+# ==============================================================================
+
+networks:
+  5g_sa_net:
+    name: 5g_sa_net
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.5.0.0/16
+          gateway: 10.5.0.1
+
+volumes:
+  mongo-data:
+    name: 5g_mongo_data
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. Subscriber Database: MongoDB
+  # ----------------------------------------------------------------------------
+  mongodb:
+    image: mongo:6.0
+    container_name: mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.2
+
+  # ----------------------------------------------------------------------------
+  # 2. Network Repository Function (NRF) - Service Registration & Discovery (SBI)
+  # ----------------------------------------------------------------------------
+  open5gs-nrf:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-nrf
+    restart: unless-stopped
+    command: open5gs-nrfd -c /open5gs/config/nrf.yaml
+    volumes:
+      - ./config/open5gs/nrf.yaml:/open5gs/config/nrf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.10
+    depends_on:
+      - mongodb
+
+  # ----------------------------------------------------------------------------
+  # 3. Unified Data Repository (UDR) - Storage Adapter for MongoDB
+  # ----------------------------------------------------------------------------
+  open5gs-udr:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-udr
+    restart: unless-stopped
+    command: open5gs-udrd -c /open5gs/config/udr.yaml
+    volumes:
+      - ./config/open5gs/udr.yaml:/open5gs/config/udr.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.70
+    depends_on:
+      - open5gs-nrf
+      - mongodb
+
+  # ----------------------------------------------------------------------------
+  # 4. Unified Data Management (UDM) - Subscriber Data & Authentication Vectors
+  # ----------------------------------------------------------------------------
+  open5gs-udm:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-udm
+    restart: unless-stopped
+    command: open5gs-udmd -c /open5gs/config/udm.yaml
+    volumes:
+      - ./config/open5gs/udm.yaml:/open5gs/config/udm.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.60
+    depends_on:
+      - open5gs-nrf
+      - open5gs-udr
+
+  # ----------------------------------------------------------------------------
+  # 5. Authentication Server Function (AUSF) - 5G-AKA Authentication
+  # ----------------------------------------------------------------------------
+  open5gs-ausf:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-ausf
+    restart: unless-stopped
+    command: open5gs-ausfd -c /open5gs/config/ausf.yaml
+    volumes:
+      - ./config/open5gs/ausf.yaml:/open5gs/config/ausf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.50
+    depends_on:
+      - open5gs-nrf
+      - open5gs-udm
+
+  # ----------------------------------------------------------------------------
+  # 6. Policy Control Function (PCF) - QoS (5QI) and Routing Policies
+  # ----------------------------------------------------------------------------
+  open5gs-pcf:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-pcf
+    restart: unless-stopped
+    command: open5gs-pcfd -c /open5gs/config/pcf.yaml
+    volumes:
+      - ./config/open5gs/pcf.yaml:/open5gs/config/pcf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.80
+    depends_on:
+      - open5gs-nrf
+
+  # ----------------------------------------------------------------------------
+  # 7. Access and Mobility Management Function (AMF) - N1/NAS & N2/NGAP Entrypoint
+  # ----------------------------------------------------------------------------
+  open5gs-amf:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-amf
+    restart: unless-stopped
+    command: open5gs-amfd -c /open5gs/config/amf.yaml
+    ports:
+      - "38412:38412/sctp"
+    volumes:
+      - ./config/open5gs/amf.yaml:/open5gs/config/amf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.20
+    depends_on:
+      - open5gs-nrf
+      - open5gs-ausf
+
+  # ----------------------------------------------------------------------------
+  # 8. Session Management Function (SMF) - PDU Sessions & UPF Control (N4/PFCP)
+  # ----------------------------------------------------------------------------
+  open5gs-smf:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-smf
+    restart: unless-stopped
+    command: open5gs-smfd -c /open5gs/config/smf.yaml
+    volumes:
+      - ./config/open5gs/smf.yaml:/open5gs/config/smf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.30
+    depends_on:
+      - open5gs-nrf
+      - open5gs-pcf
+
+  # ----------------------------------------------------------------------------
+  # 9. User Plane Function (UPF) - User Data Forwarding (N3/GTP-U) & Data Network
+  # ----------------------------------------------------------------------------
+  open5gs-upf:
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-upf
+    restart: unless-stopped
+    command: open5gs-upfd -c /open5gs/config/upf.yaml
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - "2152:2152/udp"
+    volumes:
+      - ./config/open5gs/upf.yaml:/open5gs/config/upf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.40
+    depends_on:
+      - open5gs-smf
+
+  # ----------------------------------------------------------------------------
+  # 10. Open5GS WebUI - Graphical Subscriber Management Interface
+  # ----------------------------------------------------------------------------
+  open5gs-webui:
+    image: gradiant/open5gs-webui:2.7.0
+    container_name: open5gs-webui
+    restart: unless-stopped
+    environment:
+      - DB_URI=mongodb://10.5.0.2:27017/open5gs
+    ports:
+      - "9999:9999"
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.90
+    depends_on:
+      - mongodb
+
+  # ----------------------------------------------------------------------------
+  # 11. UERANSIM gNodeB (Emulated 5G Base Station) - Activated in Week 10
+  # ----------------------------------------------------------------------------
+  ueransim-gnb:
+    image: gradiant/ueransim:3.2.6
+    container_name: ueransim-gnb
+    profiles:
+      - ueransim
+    command: nr-gnb -c /ueransim/config/open5gs-gnb.yaml
+    volumes:
+      - ./config/ueransim/open5gs-gnb.yaml:/ueransim/config/open5gs-gnb.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.100
+    depends_on:
+      - open5gs-amf
+      - open5gs-upf
+
+  # ----------------------------------------------------------------------------
+  # 12. UERANSIM User Equipment (UE) - Activated in Week 10
+  # ----------------------------------------------------------------------------
+  ueransim-ue:
+    image: gradiant/ueransim:3.2.6
+    container_name: ueransim-ue
+    profiles:
+      - ueransim
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    command: nr-ue -c /ueransim/config/open5gs-ue.yaml
+    volumes:
+      - ./config/ueransim/open5gs-ue.yaml:/ueransim/config/open5gs-ue.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.110
+    depends_on:
+      - ueransim-gnb

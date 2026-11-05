@@ -1,0 +1,13 @@
+# ==============================================================================
+# Open5GS NRF (Network Repository Function) Configuration
+# 3GPP TS 23.501, TS 29.510 (SBI Discovery)
+# ==============================================================================
+
+logger:
+  level: info
+
+nrf:
+  sbi:
+    server:
+      - address: 10.5.0.10
+        port: 7777

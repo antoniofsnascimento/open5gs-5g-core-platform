@@ -1,0 +1,40 @@
+# ==============================================================================
+# UERANSIM User Equipment (UE) Configuration
+# 3GPP TS 24.501 (NAS Signaling: Registration, PDU Session Establishment)
+# 3GPP TS 33.501 (Security / 5G-AKA)
+# Course: RSCM - MEI/LEI UTAD 2026/2027
+# ==============================================================================
+
+# IMSI Number (SUPI format)
+supi: 'imsi-999700000000001'
+mcc: '999'
+mnc: '70'
+
+# Permanent Key (K) and Operator Code (OPc) for 5G-AKA Milenage authentication
+key: '465B5CE8B199B49FAA5F0A2EE238A6BC'
+op: 'E8ED289DEBA952E4283B54E88E6183CA'
+opType: 'OPC'
+amf: '8000'
+
+# International Mobile Equipment Identity
+imei: '356938035643803'
+imeiSv: '4370816125816151'
+
+# gNodeB IP search address
+gnbSearchList:
+  - 10.5.0.100
+
+# Initial PDU Session establishment parameters
+sessions:
+  - type: 'IPv4'
+    apn: 'internet'
+    slice:
+      sst: 1
+
+# Configured NSSAI (Network Slice Selection Assistance Information)
+configured-nssai:
+  - sst: 1
+
+# Default NSSAI
+default-nssai:
+  - sst: 1

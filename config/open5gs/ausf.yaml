@@ -1,0 +1,16 @@
+# ==============================================================================
+# Open5GS AUSF (Authentication Server Function) Configuration
+# 3GPP TS 23.501, TS 29.509 (5G-AKA)
+# ==============================================================================
+
+logger:
+  level: info
+
+ausf:
+  sbi:
+    server:
+      - address: 10.5.0.50
+        port: 7777
+    client:
+      nrf:
+        - uri: http://10.5.0.10:7777

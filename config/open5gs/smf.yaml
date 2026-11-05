@@ -1,0 +1,29 @@
+# ==============================================================================
+# Open5GS SMF (Session Management Function) Configuration
+# 3GPP TS 23.501, TS 29.244 (PFCP)
+# Course: RSCM - MEI/LEI UTAD 2026/2027
+# ==============================================================================
+
+logger:
+  level: info
+
+smf:
+  sbi:
+    server:
+      - address: 10.5.0.30
+        port: 7777
+    client:
+      nrf:
+        - uri: http://10.5.0.10:7777
+  pfcp:
+    server:
+      - address: 10.5.0.30
+    client:
+      upf:
+        - address: 10.5.0.40
+  subnet:
+    - addr: 10.45.0.1/16
+      dnn: internet
+  dns:
+    - 8.8.8.8
+    - 1.1.1.1
