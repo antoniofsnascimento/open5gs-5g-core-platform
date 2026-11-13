@@ -139,4 +139,35 @@ Validate the Docker Compose manifest syntax:
 ```bash
 docker compose config --quiet
 ```
+
+---
+
+## 6. Git Workflow and Branching Strategy
+
+To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
+
+* **Trunk Branch (`main`)**: Protected, always in a verified and deployable state. Each phase milestone lands here via Pull Request once all verification criteria are satisfied.
+* **Feature Branches (`feature/phase-<N>-<topic>`)**: Dedicated branch per engineering phase. All work is partitioned into granular, atomic steps.
+* **Commit Conventions**: Strict adherence to Conventional Commits:
+  * `feat(<scope>)`: New capability, container service, or configuration.
+  * `fix(<scope>)`: Bug resolution or configuration correction.
+  * `docs(<scope>)`: Architectural records, README updates, technical guides.
+  * `test(<scope>)`: Verification scripts, traffic generation, assertions.
+  * `refactor(<scope>)`: Structural reorganization without changing behavior.
+* **Pull Request Lifecycle**: Feature branches are reviewed, validated with automated pre-flight checks, and squashed/merged into `main` with detailed release summaries.
+
+---
+
+## 7. Technical References & Specifications
+
+* **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
+* **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
+* **Rahasak — 5G Core Network Setup with Open5GS and UERANSIM**: [medium.com/rahasak/5g-core-network-setup-with-open5gs-and-ueransim-cd0e77025fd7](https://medium.com/rahasak/5g-core-network-setup-with-open5gs-and-ueransim-cd0e77025fd7)
+* **3GPP Standards**:
+  * TS 23.501: System architecture for the 5G System (5GS).
+  * TS 38.413: NG-RAN NG Application Protocol (NGAP).
+  * TS 24.501: Non-Access-Stratum (NAS) protocol for 5GS.
+  * TS 33.501: Security architecture and procedures for 5GS (5G-AKA).
+  * TS 29.244: Interface between the Control Plane and the User Plane nodes (PFCP).
+
 *(Returns `0` when the schema and configuration pass with zero warnings).*
