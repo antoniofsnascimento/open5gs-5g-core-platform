@@ -173,6 +173,7 @@ services:
     restart: unless-stopped
     environment:
       - DB_URI=mongodb://10.5.0.2:27017/open5gs
+      - NODE_ENV=development
     ports:
       - "9999:9999"
     networks:
