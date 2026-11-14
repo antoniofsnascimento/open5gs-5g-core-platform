@@ -19,6 +19,19 @@ imeiSv: '4370816125816151'
 gnbSearchList:
   - 10.5.0.100
 
+# Unified Access Control (UAC) Configuration (3GPP TS 22.261)
+uacAic:
+  mps: false
+  mcs: false
+
+uacAcc:
+  normalClass: 0
+  class11: false
+  class12: false
+  class13: false
+  class14: false
+  class15: false
+
 # Initial PDU Session establishment parameters
 sessions:
   - type: 'IPv4'
@@ -33,3 +46,20 @@ configured-nssai:
 # Default NSSAI
 default-nssai:
   - sst: 1
+
+# Supported integrity algorithms by this UE (3GPP TS 33.501)
+integrity:
+  IA1: true
+  IA2: true
+  IA3: true
+
+# Supported encryption algorithms by this UE (3GPP TS 33.501)
+ciphering:
+  EA1: true
+  EA2: true
+  EA3: true
+
+# Integrity protection maximum data rate for user plane
+integrityMaxRate:
+  uplink: 'full'
+  downlink: 'full'
