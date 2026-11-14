@@ -14,6 +14,13 @@ volumes:
   mongo-data:
     name: 5g_mongo_data
 
+x-open5gs-defaults: &open5gs-defaults
+  restart: unless-stopped
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
+
 services:
   # Subscriber database
   mongodb:
@@ -27,12 +34,14 @@ services:
     networks:
       5g_sa_net:
         ipv4_address: 10.5.0.2
+        aliases:
+          - mongo
 
   # NRF - Service Registration & Discovery (SBI)
   open5gs-nrf:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-nrf
-    restart: unless-stopped
     command: open5gs-nrfd -c /open5gs/config/nrf.yaml
     volumes:
       - ./config/open5gs/nrf.yaml:/open5gs/config/nrf.yaml:ro
@@ -44,9 +53,11 @@ services:
 
   # UDR - Storage Adapter for MongoDB
   open5gs-udr:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-udr
-    restart: unless-stopped
+    environment:
+      - DB_URI=mongodb://10.5.0.2:27017/open5gs
     command: open5gs-udrd -c /open5gs/config/udr.yaml
     volumes:
       - ./config/open5gs/udr.yaml:/open5gs/config/udr.yaml:ro
@@ -59,9 +70,9 @@ services:
 
   # UDM - Subscriber Data & Authentication Vectors
   open5gs-udm:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-udm
-    restart: unless-stopped
     command: open5gs-udmd -c /open5gs/config/udm.yaml
     volumes:
       - ./config/open5gs/udm.yaml:/open5gs/config/udm.yaml:ro
@@ -74,9 +85,9 @@ services:
 
   # AUSF - 5G-AKA Authentication
   open5gs-ausf:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-ausf
-    restart: unless-stopped
     command: open5gs-ausfd -c /open5gs/config/ausf.yaml
     volumes:
       - ./config/open5gs/ausf.yaml:/open5gs/config/ausf.yaml:ro
@@ -89,9 +100,11 @@ services:
 
   # PCF - Policy & QoS Control
   open5gs-pcf:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-pcf
-    restart: unless-stopped
+    environment:
+      - DB_URI=mongodb://10.5.0.2:27017/open5gs
     command: open5gs-pcfd -c /open5gs/config/pcf.yaml
     volumes:
       - ./config/open5gs/pcf.yaml:/open5gs/config/pcf.yaml:ro
@@ -100,12 +113,13 @@ services:
         ipv4_address: 10.5.0.80
     depends_on:
       - open5gs-nrf
+      - mongodb
 
   # AMF - Access & Mobility Management (N1/NAS & N2/NGAP)
   open5gs-amf:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-amf
-    restart: unless-stopped
     command: open5gs-amfd -c /open5gs/config/amf.yaml
     ports:
       - "38412:38412/sctp"
@@ -120,9 +134,9 @@ services:
 
   # SMF - Session Management & UPF Control (N4/PFCP)
   open5gs-smf:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-smf
-    restart: unless-stopped
     command: open5gs-smfd -c /open5gs/config/smf.yaml
     volumes:
       - ./config/open5gs/smf.yaml:/open5gs/config/smf.yaml:ro
@@ -135,12 +149,11 @@ services:
 
   # UPF - User Data Forwarding (N3/GTP-U)
   open5gs-upf:
+    <<: *open5gs-defaults
     image: gradiant/open5gs:2.7.0
     container_name: open5gs-upf
-    restart: unless-stopped
+    privileged: true
     command: open5gs-upfd -c /open5gs/config/upf.yaml
-    cap_add:
-      - NET_ADMIN
     devices:
       - /dev/net/tun:/dev/net/tun
     ports:
@@ -174,6 +187,10 @@ services:
     container_name: ueransim-gnb
     profiles:
       - ueransim
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     command: nr-gnb -c /ueransim/config/open5gs-gnb.yaml
     volumes:
       - ./config/ueransim/open5gs-gnb.yaml:/ueransim/config/open5gs-gnb.yaml:ro
@@ -190,8 +207,11 @@ services:
     container_name: ueransim-ue
     profiles:
       - ueransim
-    cap_add:
-      - NET_ADMIN
+    privileged: true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     devices:
       - /dev/net/tun:/dev/net/tun
     command: nr-ue -c /ueransim/config/open5gs-ue.yaml
