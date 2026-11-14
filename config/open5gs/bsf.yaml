@@ -1,0 +1,15 @@
+# Open5GS BSF configuration (3GPP TS 23.501, TS 29.521)
+
+logger:
+  level: info
+
+global:
+
+bsf:
+  sbi:
+    server:
+      - address: 10.5.0.85
+        port: 7777
+    client:
+      nrf:
+        - uri: http://10.5.0.10:7777

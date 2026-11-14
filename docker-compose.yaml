@@ -115,6 +115,20 @@ services:
       - open5gs-nrf
       - mongodb
 
+  # BSF - Binding Support Function (3GPP TS 29.521)
+  open5gs-bsf:
+    <<: *open5gs-defaults
+    image: gradiant/open5gs:2.7.0
+    container_name: open5gs-bsf
+    command: open5gs-bsfd -c /open5gs/config/bsf.yaml
+    volumes:
+      - ./config/open5gs/bsf.yaml:/open5gs/config/bsf.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.85
+    depends_on:
+      - open5gs-nrf
+
   # AMF - Access & Mobility Management (N1/NAS & N2/NGAP)
   open5gs-amf:
     <<: *open5gs-defaults

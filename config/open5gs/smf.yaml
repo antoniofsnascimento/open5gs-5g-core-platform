@@ -6,6 +6,11 @@ logger:
 global:
 
 smf:
+  info:
+    - s_nssai:
+        - sst: 1
+          dnn:
+            - internet
   sbi:
     server:
       - address: 10.5.0.30
