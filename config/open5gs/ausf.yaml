@@ -3,6 +3,8 @@
 logger:
   level: info
 
+global:
+
 ausf:
   sbi:
     server:

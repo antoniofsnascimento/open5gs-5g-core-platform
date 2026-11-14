@@ -3,6 +3,8 @@
 logger:
   level: info
 
+global:
+
 amf:
   sbi:
     server:
@@ -39,3 +41,7 @@ amf:
   network_name:
     full: "5G Standalone Private Core"
     short: "5G-SA"
+  amf_name: open5gs-amf0
+  time:
+    t3512:
+      value: 540
