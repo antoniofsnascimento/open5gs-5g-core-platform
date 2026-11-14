@@ -44,10 +44,11 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * Container engine validated (Docker v28.3+ & Docker Compose v2.39+).
   * Modular Docker Compose stack initialized with dedicated subnet `10.5.0.0/16`.
   * Architecture specifications and formal decisions documented ([ADR-001](docs/adr/0001-5g-sa-core-architecture-docker-containerization.md)).
-* [ ] **Phase 2 — Open5GS Core Deployment & Subscriber Provisioning**
+* [x] **Phase 2 — Open5GS Core Deployment & Subscriber Provisioning**
   * Core orchestration with `docker compose up -d`.
-  * Open5GS WebUI access on port 9999.
-  * Subscriber provisioning in MongoDB (IMSI, Milenage $K_i$, $OP_c$, S-NSSAI slice).
+  * Open5GS WebUI access on port 9999 (`admin` / `1423`).
+  * Subscriber provisioning in MongoDB (IMSI `999700000000001`, Milenage $K$, $OP_c$, S-NSSAI slice SST 1, DNN `internet`).
+  * Automated subscriber provisioning CLI script (`scripts/provision_subscriber.sh`).
 * [ ] **Phase 3 — UERANSIM gNodeB, UE & First Registration (Attach)**
   * Integration of emulated gNodeB (`ueransim-gnb`) connecting over N2/SCTP.
   * Integration of emulated UE (`ueransim-ue`) initiating 5G-AKA authentication.
@@ -107,7 +108,8 @@ open5gs-5g-core-platform/
 │       ├── README.md              # ADR index
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
 ├── scripts/
-│   └── validate_environment.sh    # Pre-flight environment validator
+│   ├── validate_environment.sh    # Pre-flight environment validator
+│   └── provision_subscriber.sh    # Subscriber provisioning CLI script
 └── captures/                      # Storage for Wireshark captures (Phase 4 PCAP)
     └── .gitkeep
 ```
@@ -138,5 +140,73 @@ Validate the Docker Compose manifest syntax:
 
 ```bash
 docker compose config --quiet
+# Returns 0 when the schema and configuration pass with zero warnings
 ```
-*(Returns `0` when the schema and configuration pass with zero warnings).*
+
+---
+
+## 6. Phase 2 Deployment and Provisioning Guide
+
+### Starting the 5G Core Network
+Start all 10 core network functions and supporting databases in detached mode:
+
+```bash
+docker compose up -d
+```
+
+Verify that all core containers report status `Up`:
+
+```bash
+docker compose ps
+```
+
+### Accessing the Web Management Console
+Open your browser and navigate to:
+* **URL**: [http://localhost:9999](http://localhost:9999)
+* **Default Username**: `admin`
+* **Default Password**: `1423`
+
+### Subscriber Provisioning
+Subscribers can be provisioned either through the WebUI console or via the automated CLI script:
+
+```bash
+./scripts/provision_subscriber.sh
+```
+
+This registers the default test subscriber matching `config/ueransim/open5gs-ue.yaml`:
+* **IMSI**: `999700000000001`
+* **Permanent Key ($K$)**: `465B5CE8B199B49FAA5F0A2EE238A6BC`
+* **Operator Code ($OP_c$)**: `E8ED289DEBA952E4283B54E88E6183CA`
+* **AMF**: `8000`
+* **Slice (S-NSSAI)**: SST `1`
+* **DNN**: `internet`
+
+---
+
+## 7. Git Workflow and Branching Strategy
+
+To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
+
+* **Trunk Branch (`main`)**: Protected, always in a verified and deployable state. Each phase milestone lands here via Pull Request once all verification criteria are satisfied.
+* **Feature Branches (`feature/phase-<N>-<topic>`)**: Dedicated branch per engineering phase. All work is partitioned into granular, atomic steps.
+* **Commit Conventions**: Strict adherence to Conventional Commits:
+  * `feat(<scope>)`: New capability, container service, or configuration.
+  * `fix(<scope>)`: Bug resolution or configuration correction.
+  * `docs(<scope>)`: Architectural records, README updates, technical guides.
+  * `test(<scope>)`: Verification scripts, traffic generation, assertions.
+  * `refactor(<scope>)`: Structural reorganization without changing behavior.
+* **Pull Request Lifecycle**: Feature branches are reviewed, validated with automated pre-flight checks, and squashed/merged into `main` with detailed release summaries.
+
+---
+
+## 8. Technical References & Specifications
+
+* **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
+* **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
+* **Rahasak — 5G Core Network Setup with Open5GS and UERANSIM**: [medium.com/rahasak/5g-core-network-setup-with-open5gs-and-ueransim-cd0e77025fd7](https://medium.com/rahasak/5g-core-network-setup-with-open5gs-and-ueransim-cd0e77025fd7)
+* **3GPP Standards**:
+  * TS 23.501: System architecture for the 5G System (5GS).
+  * TS 38.413: NG-RAN NG Application Protocol (NGAP).
+  * TS 24.501: Non-Access-Stratum (NAS) protocol for 5GS.
+  * TS 33.501: Security architecture and procedures for 5GS (5G-AKA).
+  * TS 29.244: Interface between the Control Plane and the User Plane nodes (PFCP).

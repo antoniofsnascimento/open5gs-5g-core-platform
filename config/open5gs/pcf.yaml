@@ -1,7 +1,11 @@
 # Open5GS PCF configuration (3GPP TS 23.501, TS 29.507, TS 29.512)
 
+db_uri: mongodb://10.5.0.2:27017/open5gs
+
 logger:
   level: info
+
+global:
 
 pcf:
   sbi:

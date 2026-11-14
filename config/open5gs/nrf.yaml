@@ -3,7 +3,13 @@
 logger:
   level: info
 
+global:
+
 nrf:
+  serving:
+    - plmn_id:
+        mcc: 999
+        mnc: 70
   sbi:
     server:
       - address: 10.5.0.10

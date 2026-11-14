@@ -1,7 +1,11 @@
 # Open5GS UDR configuration (3GPP TS 23.501, TS 29.504)
 
+db_uri: mongodb://10.5.0.2:27017/open5gs
+
 logger:
   level: info
+
+global:
 
 udr:
   sbi:
@@ -11,5 +15,3 @@ udr:
     client:
       nrf:
         - uri: http://10.5.0.10:7777
-  database:
-    uri: mongodb://10.5.0.2:27017/open5gs

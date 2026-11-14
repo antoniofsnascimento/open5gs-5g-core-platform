@@ -78,3 +78,33 @@ This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** networ
 | `open5gs-webui`| `webui` | `10.5.0.90` | `9999/tcp` | Operator Web Portal |
 | `ueransim-gnb` | `gnb` | `10.5.0.100` | — | Emulated 5G Base Station |
 | `ueransim-ue` | `ue` | `10.5.0.110` | — | Emulated User Equipment |
+
+---
+
+## 5. Control Plane Interaction Flow
+
+1. **Initial RRC & NGAP Setup**:
+   * `ueransim-gnb` establishes an SCTP association with `open5gs-amf` on port `38412`.
+   * An `NGSetupRequest` is sent by the gNodeB and answered with `NGSetupResponse` by the AMF.
+2. **UE Registration & 5G-AKA Authentication**:
+   * `ueransim-ue` initiates NAS `Registration Request` via the gNodeB over the N1/N2 interface.
+   * `open5gs-amf` requests authentication vectors from `open5gs-ausf` via HTTP/2 SBI.
+   * `open5gs-ausf` delegates Milenage vector generation to `open5gs-udm` (which fetches subscription keys from MongoDB via `open5gs-udr`).
+   * An `Authentication Request` is delivered to the UE, verified using root key $K$ and $OP_c$, and answered with `Authentication Response`.
+   * Once validated, `Security Mode Command` negotiates ciphering (NEA) and integrity (NIA) algorithms.
+3. **PDU Session Establishment**:
+   * The UE requests a PDU session (`PDU Session Establishment Request`) for DNN `internet` on S-NSSAI SST `1`.
+   * `open5gs-amf` contacts `open5gs-smf` to allocate an IP address (`10.45.0.2`).
+   * `open5gs-smf` configures packet forwarding on `open5gs-upf` via N4 (PFCP).
+   * A GTP-U tunnel is established between `open5gs-upf` (port `2152`) and `ueransim-gnb`.
+   * The UE creates the virtual tunnel interface `uesimtun0` to forward user-plane IP traffic to the Data Network.
+
+---
+
+## 6. Technical References & Specifications
+
+* **Open5GS Core Documentation**: https://open5gs.org/open5gs/docs/
+* **Nick vs Networking 5G Guide**: https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/
+* **Rahasak 5G Lab Architecture**: https://medium.com/rahasak/5g-core-network-setup-with-open5gs-and-ueransim-cd0e77025fd7
+* **3GPP Standards**: TS 23.501, TS 38.413, TS 24.501, TS 33.501, TS 29.244.
+

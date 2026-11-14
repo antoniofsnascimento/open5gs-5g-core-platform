@@ -3,6 +3,8 @@
 logger:
   level: info
 
+global:
+
 upf:
   pfcp:
     server:
@@ -10,7 +12,6 @@ upf:
   gtpu:
     server:
       - address: 10.5.0.40
-  subnet:
-    - addr: 10.45.0.1/16
+  session:
+    - subnet: 10.45.0.1/16
       dnn: internet
-      dev: ogstun

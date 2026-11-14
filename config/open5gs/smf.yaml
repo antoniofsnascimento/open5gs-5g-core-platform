@@ -3,6 +3,8 @@
 logger:
   level: info
 
+global:
+
 smf:
   sbi:
     server:
@@ -11,14 +13,20 @@ smf:
     client:
       nrf:
         - uri: http://10.5.0.10:7777
+  gtpc:
+    server:
+      - address: 10.5.0.30
   pfcp:
     server:
       - address: 10.5.0.30
     client:
       upf:
         - address: 10.5.0.40
-  subnet:
-    - addr: 10.45.0.1/16
+  gtpu:
+    server:
+      - address: 10.5.0.30
+  session:
+    - subnet: 10.45.0.1/16
       dnn: internet
   dns:
     - 8.8.8.8
