@@ -46,6 +46,7 @@ This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** networ
 | **UDR** | Unified Data Repository | Persistence layer adapter interfacing with the database backend (MongoDB) for subscriber data storage. | **Nudr** (HTTP/2 SBI), MongoDB wire protocol |
 | **AUSF** | Authentication Server Function | Validates 5G-AKA Milenage authentication tokens from the UE and authenticates the subscriber to the core. | **Nausf** (HTTP/2 SBI) |
 | **PCF** | Policy Control Function | Enforces Quality of Service (QoS) rules, 5QI parameters, and network slice traffic policies. | **Npcf** (HTTP/2 SBI) |
+| **BSF** | Binding Support Function | Binds PDU session IDs and IP addresses to the serving PCF instance (3GPP TS 29.521). | **Nbsf** (HTTP/2 SBI on port 7777) |
 
 ---
 
@@ -75,6 +76,7 @@ This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** networ
 | `open5gs-udm` | `udm` | `10.5.0.60` | `7777/tcp` | Subscriber Management |
 | `open5gs-udr` | `udr` | `10.5.0.70` | `7777/tcp` | Data Repository Adapter |
 | `open5gs-pcf` | `pcf` | `10.5.0.80` | `7777/tcp` | Policy and 5QI QoS Rules |
+| `open5gs-bsf` | `bsf` | `10.5.0.85` | `7777/tcp` | Binding Support Function (BSF) |
 | `open5gs-webui`| `webui` | `10.5.0.90` | `9999/tcp` | Operator Web Portal |
 | `ueransim-gnb` | `gnb` | `10.5.0.100` | — | Emulated 5G Base Station |
 | `ueransim-ue` | `ue` | `10.5.0.110` | — | Emulated User Equipment |

@@ -49,10 +49,13 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * Open5GS WebUI access on port 9999 (`admin` / `1423`).
   * Subscriber provisioning in MongoDB (IMSI `999700000000001`, Milenage $K$, $OP_c$, S-NSSAI slice SST 1, DNN `internet`).
   * Automated subscriber provisioning CLI script (`scripts/provision_subscriber.sh`).
-* [ ] **Phase 3 — UERANSIM gNodeB, UE & First Registration (Attach)**
-  * Integration of emulated gNodeB (`ueransim-gnb`) connecting over N2/SCTP.
-  * Integration of emulated UE (`ueransim-ue`) initiating 5G-AKA authentication.
-  * Attach procedure validation (`Registration Accept` in core logs).
+* [x] **Phase 3 — UERANSIM gNodeB, UE & First Registration (Attach)**
+  * Emulated gNodeB (`ueransim-gnb`) connected over N2/SCTP (`38412`) to AMF.
+  * Emulated UE (`ueransim-ue`) authenticated via 5G-AKA Milenage.
+  * 5GMM state `MM-REGISTERED/NORMAL-SERVICE` validated.
+  * PDU Session established with TUN virtual interface `uesimtun0` (`10.45.0.3/32`).
+  * End-to-end user-plane data forwarding verified with ICMP ping to UPF gateway (`10.45.0.1`).
+  * Automated verification test suite added: `scripts/verify_attach.sh`.
 * [ ] **Phase 4 — Signaling Capture & Protocol Analysis (NAS/NGAP)**
   * Wireshark / `tshark` capture on bridge interface `5g_sa_net`.
   * Isolation of `Registration Request`, `Authentication Request/Response`, `Security Mode Command/Complete`, and `PDU Session Establishment`.
@@ -98,7 +101,8 @@ open5gs-5g-core-platform/
 │   │   ├── ausf.yaml              # Authentication Server Function
 │   │   ├── udm.yaml               # Unified Data Management
 │   │   ├── udr.yaml               # Unified Data Repository
-│   │   └── pcf.yaml               # Policy Control Function
+│   │   ├── pcf.yaml               # Policy Control Function
+│   │   └── bsf.yaml               # Binding Support Function
 │   └── ueransim/                  # UERANSIM radio emulation configuration files
 │       ├── open5gs-gnb.yaml       # gNodeB (Base Station) configuration
 │       └── open5gs-ue.yaml        # User Equipment (Mobile Terminal) configuration
@@ -109,7 +113,8 @@ open5gs-5g-core-platform/
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
 ├── scripts/
 │   ├── validate_environment.sh    # Pre-flight environment validator
-│   └── provision_subscriber.sh    # Subscriber provisioning CLI script
+│   ├── provision_subscriber.sh    # Subscriber provisioning CLI script
+│   └── verify_attach.sh           # Phase 3 Attach and PDU session validator
 └── captures/                      # Storage for Wireshark captures (Phase 4 PCAP)
     └── .gitkeep
 ```
@@ -183,7 +188,44 @@ This registers the default test subscriber matching `config/ueransim/open5gs-ue.
 
 ---
 
-## 7. Git Workflow and Branching Strategy
+## 7. Phase 3 Radio Attachment & Verification Guide
+
+### Starting UERANSIM gNodeB and UE
+Launch the emulated base station and user equipment using the `ueransim` profile:
+
+```bash
+docker compose --profile ueransim up -d
+```
+
+### Running the Phase 3 Automated Verification Suite
+Execute the automated validator to verify all 4 attachment and forwarding criteria:
+
+```bash
+./scripts/verify_attach.sh
+```
+
+**Validator Output**:
+```text
+5G SA Phase 3 - Radio Attachment & PDU Session Verification
+[1/4] Verifying gNodeB N2 (SCTP/NGAP) association with AMF... PASS (NGAP Setup Successful)
+[2/4] Verifying UE 5G-AKA Authentication and 5GMM Registration... PASS (State: MM-REGISTERED/NORMAL-SERVICE)
+[3/4] Verifying PDU Session Establishment & TUN interface... PASS (PDU Session Active, IP: 10.45.0.3)
+[4/4] Testing User-Plane IP Traffic (ping -I uesimtun0 10.45.0.1)... PASS (0% packet loss, avg RTT: 1.614 ms)
+
+All Phase 3 verification criteria passed successfully.
+```
+
+### Inspecting UE Status with `nr-cli`
+Inspect the live 5G registration state from inside the terminal:
+
+```bash
+docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "status"
+docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "ps-list"
+```
+
+---
+
+## 8. Git Workflow and Branching Strategy
 
 To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
 
@@ -199,7 +241,7 @@ To maintain complete reproducibility, traceability, and high software engineerin
 
 ---
 
-## 8. Technical References & Specifications
+## 9. Technical References & Specifications
 
 * **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
 * **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
