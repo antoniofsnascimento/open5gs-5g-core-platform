@@ -73,8 +73,10 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * Dual-cell radio coverage (`-1 dBm`) and N2 `UEContextRelease` (`CM-CONNECTED` $\rightarrow$ `CM-IDLE`) verified.
   * Inter-gNodeB Cell Reselection and NAS `Service Request` N3 GTP-U tunnel switchover validated with 100% IP and 5G-GUTI continuity (`scripts/verify_mobility.sh`).
   * Mobility packet capture (`captures/5g_sa_mobility_handover.pcap`) and specification ([Mobility Analysis](docs/mobility-analysis.md)).
-* [ ] **Phase 7 — Security Audit (5G-AKA) & Verification**
-  * Deep-dive audit of 5G-AKA keys ($K_{AUSF}$, $K_{SEAF}$, $K_{AMF}$) and NAS ciphering/integrity.
+* [x] **Phase 7 — Security Audit (5G-AKA) & Cryptographic Verification**
+  * Independent recomputation and bit-for-bit verification of 3GPP TS 35.206 Milenage (`AUTN`) and TS 33.501 KDF key hierarchy ($K \rightarrow CK, IK \rightarrow K_{\text{AUSF}} \rightarrow K_{\text{SEAF}} \rightarrow K_{\text{AMF}} \rightarrow K_{\text{NASint}}, K_{\text{NASenc}}, K_{\text{gNB}}$) against wire captures (`scripts/audit_security.sh`).
+  * Verification of 32-bit `128-5G-IA2` (AES-128-CMAC) NAS integrity tags (`0x9e8ddfbd` DL / `0xc21ea176` UL) and anti-bidding-down replayed UE security capabilities.
+  * Identity privacy audit (SUCI vs. IMSI & 5G-GUTI pseudonymity) and live rogue subscriber rejection over `Nausf_UEAuthentication` ([Security Audit](docs/security-audit.md)).
 * [ ] **Phase 8 — End-to-End Evaluation & Demonstration**
   * Final consolidated system validation and verification report.
   * Live end-to-end demonstration.
@@ -119,6 +121,7 @@ open5gs-5g-core-platform/
 │   ├── signaling-analysis.md      # Phase 4 signaling flow and Wireshark dissection
 │   ├── qos-analysis.md            # Phase 5 3GPP QoS model and 5QI benchmark report
 │   ├── mobility-analysis.md       # Phase 6 multi-gNodeB mobility & N2/N3 switchover
+│   ├── security-audit.md          # Phase 7 5G-AKA cryptographic hierarchy & NAS audit
 │   └── adr/                       # Architecture Decision Records
 │       ├── README.md              # ADR index
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
@@ -129,7 +132,8 @@ open5gs-5g-core-platform/
 │   ├── capture_traffic.sh         # Phase 4 automated traffic capture tool
 │   ├── analyze_signaling.sh       # Phase 4 containerized protocol analyzer
 │   ├── benchmark_qos.sh           # Phase 5 automated 5QI QoS benchmark suite
-│   └── verify_mobility.sh         # Phase 6 multi-gNodeB mobility & switchover suite
+│   ├── verify_mobility.sh         # Phase 6 multi-gNodeB mobility & switchover suite
+│   └── audit_security.sh          # Phase 7 5G-AKA KDF & 128-5G-IA2 cryptographic auditor
 └── captures/                      # Storage for Wireshark captures (PCAP artifacts)
     ├── .gitkeep
     ├── 5g_sa_registration.pcap        # Phase 4 reference registration & data trace
@@ -355,7 +359,42 @@ For full sequence diagrams, RM/CM state transition specifications, and frame-lev
 
 ---
 
-## 11. Git Workflow and Branching Strategy
+## 11. Phase 7 5G-AKA Cryptographic & NAS Security Audit Guide
+
+Execute the automated cryptographic auditor to recompute the 3GPP TS 35.206 Milenage vectors, the TS 33.501 KDF key hierarchy ($K_{\text{AUSF}}, XRES^*, HXRES^*, K_{\text{SEAF}}, K_{\text{AMF}}, K_{\text{NASint}}, K_{\text{NASenc}}, K_{\text{gNB}}$), and the `128-5G-IA2` (AES-128-CMAC) NAS integrity tags against the captured packet trace:
+
+```bash
+./scripts/audit_security.sh [captures/5g_sa_registration.pcap]
+```
+
+**Security Audit Output**:
+```text
+5G SA Phase 7 - 5G-AKA Cryptographic Hierarchy & NAS Security Audit
+
+[1/5] Extracting captured 5G-AKA vectors, NAS MACs, and KgNB from pcap... OK
+
+[2/5] Auditing Milenage (TS 35.206) & 3GPP TS 33.501 Key Hierarchy...
+  -> Milenage AUTN (TS 35.206)            [MATCH]
+  -> 5G-AKA XRES* / RES* (TS 33.501 A.4)  [MATCH]
+  -> 5G-AKA HXRES* (TS 33.501 A.5)        [MATCH]
+  -> 256-bit K_AUSF (TS 33.501 A.2)       [MATCH]
+  -> 256-bit K_SEAF (TS 33.501 A.6)       [MATCH]
+  -> 256-bit K_gNB  (TS 33.501 A.9)       [MATCH]
+  -> NAS-MAC DL SMC (128-5G-IA2 CMAC)     [MATCH]
+  -> NAS-MAC UL SMP (128-5G-IA2 CMAC)     [MATCH]
+
+[3/5] Auditing Identity Privacy (SUCI in Initial Reg & 5G-S-TMSI in Service Req)... PASS (Mobile Identity Type=1 [SUCI], Active 5G-TMSI=0xc000007a)
+[4/5] Auditing Anti-Bidding-Down Protection (Replayed UE Security Capabilities)... PASS (Replayed UE Security Capabilities verified inside integrity-protected SMC)
+[5/5] Testing Rogue Subscriber Rejection via Nausf_UEAuthentication SBI... PASS (Rogue SUCI rejected by AUSF/UDM with HTTP 404)
+
+All Phase 7 5G-AKA cryptographic hierarchy and NAS security audit checks passed successfully.
+```
+
+For mathematical KDF specifications and the full 256-bit key hierarchy audit table, refer to [Security Audit Documentation](docs/security-audit.md).
+
+---
+
+## 12. Git Workflow and Branching Strategy
 
 To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
 
@@ -371,7 +410,7 @@ To maintain complete reproducibility, traceability, and high software engineerin
 
 ---
 
-## 12. Technical References & Specifications
+## 13. Technical References & Specifications
 
 * **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
 * **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
