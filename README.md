@@ -63,9 +63,11 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * User-plane N3 GTP-U encapsulation and ICMP echo data forwarding analyzed.
   * Automated CLI protocol analyzer tool added (`scripts/analyze_signaling.sh`).
   * Comprehensive 3GPP protocol specification and sequence documentation ([Signaling Analysis](docs/signaling-analysis.md)).
-* [ ] **Phase 5 — QoS & 5QI Traffic Differentiation**
-  * Multi-flow simulation (Voice 5QI 1 vs. Video 5QI 4 / Best-Effort 5QI 9).
-  * Throughput, latency, and jitter benchmark using `iperf3` and `ping`.
+* [x] **Phase 5 — QoS & 5QI Traffic Differentiation**
+  * Dual-PDU-Session QoS configuration: `internet` (5QI 9 Best-Effort MBB, ARP Priority 8, AMBR 100M DL / 50M UL) on `uesimtun0` vs. `ims` (5QI 1 Conversational Voice / Real-Time, ARP Priority 1, AMBR 1G DL / 1G UL) on `uesimtun1`.
+  * N4 PFCP QER bitrate enforcement and Linux Traffic Control (`tc` HTB + SFQ/TBF) priority scheduling.
+  * Automated throughput, VoNR UDP jitter, and loaded latency benchmark suite (`scripts/benchmark_qos.sh`).
+  * Multi-session QoS packet trace (`captures/5g_sa_qos_differentiation.pcap`) and architectural specification ([QoS Analysis](docs/qos-analysis.md)).
 * [ ] **Phase 6 — Mobility & Intra-AMF Handover**
   * Configuration of secondary gNodeB (`ueransim-gnb2`).
   * Execution of intra-AMF Xn/N2 handover without session drop.
@@ -112,18 +114,21 @@ open5gs-5g-core-platform/
 ├── docs/
 │   ├── architecture.md            # Detailed 3GPP 5G SA architecture reference
 │   ├── signaling-analysis.md      # Phase 4 signaling flow and Wireshark dissection
+│   ├── qos-analysis.md            # Phase 5 3GPP QoS model and 5QI benchmark report
 │   └── adr/                       # Architecture Decision Records
 │       ├── README.md              # ADR index
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
 ├── scripts/
 │   ├── validate_environment.sh    # Pre-flight environment validator
-│   ├── provision_subscriber.sh    # Subscriber provisioning CLI script
+│   ├── provision_subscriber.sh    # Subscriber provisioning CLI script (5QI 9 & 5QI 1)
 │   ├── verify_attach.sh           # Phase 3 Attach and PDU session validator
 │   ├── capture_traffic.sh         # Phase 4 automated traffic capture tool
-│   └── analyze_signaling.sh       # Phase 4 containerized protocol analyzer
-└── captures/                      # Storage for Wireshark captures (Phase 4 PCAP)
+│   ├── analyze_signaling.sh       # Phase 4 containerized protocol analyzer
+│   └── benchmark_qos.sh           # Phase 5 automated 5QI QoS benchmark suite
+└── captures/                      # Storage for Wireshark captures (PCAP artifacts)
     ├── .gitkeep
-    └── 5g_sa_registration.pcap    # Reference 5G SA registration and data pcap trace
+    ├── 5g_sa_registration.pcap        # Phase 4 reference registration & data trace
+    └── 5g_sa_qos_differentiation.pcap # Phase 5 dual-session 5QI 9 vs 5QI 1 trace
 ```
 
 ---
@@ -278,7 +283,42 @@ For a deep-dive analysis of all information elements, cryptographic keys, and se
 
 ---
 
-## 9. Git Workflow and Branching Strategy
+## 9. Phase 5 QoS & 5QI Traffic Differentiation Guide
+
+The platform provisions two concurrent, QoS-differentiated PDU sessions under Network Slice `SST: 1`:
+* **PDU Session 1 (`internet` / `uesimtun0`)**: **5QI 9** (Non-GBR Best-Effort MBB, ARP Priority 8, Session-AMBR: `100 Mbps DL / 50 Mbps UL`).
+* **PDU Session 2 (`ims` / `uesimtun1`)**: **5QI 1** (Real-Time Conversational Voice / Mission-Critical, ARP Priority 1, Pre-emption Capability Enabled, Session-AMBR: `1 Gbps DL / 1 Gbps UL`).
+
+### Running the Automated QoS Benchmark Suite
+Execute the end-to-end QoS benchmark script to verify control-plane 5QI profiles, apply kernel HTB/SFQ priority schedulers, and benchmark TCP throughput, VoNR UDP jitter, and latency under saturation:
+
+```bash
+./scripts/benchmark_qos.sh
+```
+
+**Benchmark Output**:
+```text
+SESSION / DNN      3GPP 5QI     UE TUN / IP        UL BITRATE     DL BITRATE     UDP JITTER   LOADED RTT    
+-----------------  -----------  -----------------  -------------  -------------  -----------  ------------- 
+internet (MBB)     5QI 9 (P8)   uesimtun0 (10.45.0.7) 47.49 Mbps     92.08 Mbps     0.230 ms     16.391 ms     
+ims (Real-Time)    5QI 1 (P1)   uesimtun1 (10.45.1.7) 860.18 Mbps    938.50 Mbps    0.137 ms     1.222 ms      
+
+All Phase 5 QoS & 5QI traffic differentiation benchmarks passed successfully.
+```
+
+### Inspecting the Multi-Session QoS Packet Capture
+Open `captures/5g_sa_qos_differentiation.pcap` in Wireshark or run the CLI analyzer:
+
+```bash
+./scripts/analyze_signaling.sh captures/5g_sa_qos_differentiation.pcap
+open -a Wireshark captures/5g_sa_qos_differentiation.pcap
+```
+
+For full architectural diagrams, wire-level NGAP/PFCP QER dissections, and performance analysis, refer to [QoS Analysis Documentation](docs/qos-analysis.md).
+
+---
+
+## 10. Git Workflow and Branching Strategy
 
 To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
 
@@ -294,7 +334,7 @@ To maintain complete reproducibility, traceability, and high software engineerin
 
 ---
 
-## 10. Technical References & Specifications
+## 11. Technical References & Specifications
 
 * **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
 * **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
