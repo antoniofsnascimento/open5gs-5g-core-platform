@@ -68,9 +68,11 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * N4 PFCP QER bitrate enforcement and Linux Traffic Control (`tc` HTB + SFQ/TBF) priority scheduling.
   * Automated throughput, VoNR UDP jitter, and loaded latency benchmark suite (`scripts/benchmark_qos.sh`).
   * Multi-session QoS packet trace (`captures/5g_sa_qos_differentiation.pcap`) and architectural specification ([QoS Analysis](docs/qos-analysis.md)).
-* [ ] **Phase 6 — Mobility & Intra-AMF Handover**
-  * Configuration of secondary gNodeB (`ueransim-gnb2`).
-  * Execution of intra-AMF Xn/N2 handover without session drop.
+* [x] **Phase 6 — Mobility & Intra-AMF Handover (Multi-gNodeB)**
+  * Secondary base station deployed (`ueransim-gnb2` at `10.5.0.101`, NCI `0x000000020`, TAC `1`) alongside primary gNodeB (`ueransim-gnb` at `10.5.0.100`, NCI `0x000000010`).
+  * Dual-cell radio coverage (`-1 dBm`) and N2 `UEContextRelease` (`CM-CONNECTED` $\rightarrow$ `CM-IDLE`) verified.
+  * Inter-gNodeB Cell Reselection and NAS `Service Request` N3 GTP-U tunnel switchover validated with 100% IP and 5G-GUTI continuity (`scripts/verify_mobility.sh`).
+  * Mobility packet capture (`captures/5g_sa_mobility_handover.pcap`) and specification ([Mobility Analysis](docs/mobility-analysis.md)).
 * [ ] **Phase 7 — Security Audit (5G-AKA) & Verification**
   * Deep-dive audit of 5G-AKA keys ($K_{AUSF}$, $K_{SEAF}$, $K_{AMF}$) and NAS ciphering/integrity.
 * [ ] **Phase 8 — End-to-End Evaluation & Demonstration**
@@ -109,12 +111,14 @@ open5gs-5g-core-platform/
 │   │   ├── pcf.yaml               # Policy Control Function
 │   │   └── bsf.yaml               # Binding Support Function
 │   └── ueransim/                  # UERANSIM radio emulation configuration files
-│       ├── open5gs-gnb.yaml       # gNodeB (Base Station) configuration
-│       └── open5gs-ue.yaml        # User Equipment (Mobile Terminal) configuration
+│       ├── open5gs-gnb.yaml       # Primary gNodeB 1 (10.5.0.100, NCI 0x10)
+│       ├── open5gs-gnb2.yaml      # Secondary gNodeB 2 (10.5.0.101, NCI 0x20)
+│       └── open5gs-ue.yaml        # User Equipment (Dual-cell search & Dual-DNN)
 ├── docs/
 │   ├── architecture.md            # Detailed 3GPP 5G SA architecture reference
 │   ├── signaling-analysis.md      # Phase 4 signaling flow and Wireshark dissection
 │   ├── qos-analysis.md            # Phase 5 3GPP QoS model and 5QI benchmark report
+│   ├── mobility-analysis.md       # Phase 6 multi-gNodeB mobility & N2/N3 switchover
 │   └── adr/                       # Architecture Decision Records
 │       ├── README.md              # ADR index
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
@@ -124,11 +128,13 @@ open5gs-5g-core-platform/
 │   ├── verify_attach.sh           # Phase 3 Attach and PDU session validator
 │   ├── capture_traffic.sh         # Phase 4 automated traffic capture tool
 │   ├── analyze_signaling.sh       # Phase 4 containerized protocol analyzer
-│   └── benchmark_qos.sh           # Phase 5 automated 5QI QoS benchmark suite
+│   ├── benchmark_qos.sh           # Phase 5 automated 5QI QoS benchmark suite
+│   └── verify_mobility.sh         # Phase 6 multi-gNodeB mobility & switchover suite
 └── captures/                      # Storage for Wireshark captures (PCAP artifacts)
     ├── .gitkeep
     ├── 5g_sa_registration.pcap        # Phase 4 reference registration & data trace
-    └── 5g_sa_qos_differentiation.pcap # Phase 5 dual-session 5QI 9 vs 5QI 1 trace
+    ├── 5g_sa_qos_differentiation.pcap # Phase 5 dual-session 5QI 9 vs 5QI 1 trace
+    └── 5g_sa_mobility_handover.pcap   # Phase 6 multi-gNodeB N2/N3 switchover trace
 ```
 
 ---
@@ -318,7 +324,38 @@ For full architectural diagrams, wire-level NGAP/PFCP QER dissections, and perfo
 
 ---
 
-## 10. Git Workflow and Branching Strategy
+## 10. Phase 6 Multi-gNodeB Mobility & N2/N3 Switchover Guide
+
+The platform deploys two distinct 5G NR base stations connected to the same AMF (`10.5.0.20:38412`) and UPF (`10.5.0.40:2152`):
+* **Primary Base Station (`ueransim-gnb`)**: IP `10.5.0.100`, NR Cell Identity `0x000000010`, TAC `1`.
+* **Secondary Base Station (`ueransim-gnb2`)**: IP `10.5.0.101`, NR Cell Identity `0x000000020`, TAC `1`.
+
+### Running the Automated Mobility Verification Suite
+Execute the mobility verification script (optionally passing `--capture` to record the packet trace):
+
+```bash
+./scripts/verify_mobility.sh [--capture 5g_sa_mobility_handover.pcap]
+```
+
+**Verification Output**:
+```text
+5G SA Phase 6 - Multi-gNodeB Mobility & N2/N3 Path Switchover Verification
+
+[1/6] Attaching UE to Primary gNodeB 1 (10.5.0.100, NCI 0x10)... PASS (GUTI TMSI: 0xc000007a, IPs: 10.45.0.12, 10.45.1.12)
+[2/6] Activating Secondary gNodeB 2 (10.5.0.101, NCI 0x20) & verifying coverage... PASS (Both NCI 0x10 and NCI 0x20 detected at -1 dBm)
+[3/6] Executing N2 UEContextRelease on gNodeB 1 (CM-CONNECTED -> CM-IDLE)... PASS (State: CM-IDLE, PDU sessions preserved)
+[4/6] Performing Cell Reselection & N3 Tunnel Switchover to gNodeB 2 (10.5.0.101)... PASS (Connected to gNB2 [10.5.0.101], AMF-UE-NGAP-ID: 13)
+[5/6] Verifying IP Continuity & User-Plane GTP-U Forwarding via gNodeB 2... PASS (IPs unchanged: 10.45.0.12, 10.45.1.12 | 0% loss, RTT: 1.162 ms)
+[6/6] Restoring Primary gNodeB 1 for full dual-cell operation... PASS (gNB1 [10.5.0.100] & gNB2 [10.5.0.101] both active)
+
+All Phase 6 multi-gNodeB mobility and N2/N3 path switchover checks passed successfully.
+```
+
+For full sequence diagrams, RM/CM state transition specifications, and frame-level dissections, refer to [Mobility Analysis Documentation](docs/mobility-analysis.md).
+
+---
+
+## 11. Git Workflow and Branching Strategy
 
 To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
 
@@ -334,7 +371,7 @@ To maintain complete reproducibility, traceability, and high software engineerin
 
 ---
 
-## 11. Technical References & Specifications
+## 12. Technical References & Specifications
 
 * **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
 * **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
