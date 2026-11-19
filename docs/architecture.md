@@ -52,14 +52,17 @@ This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** networ
 
 ## 3. Emulated Radio Access Network (UERANSIM)
 
-* **gNodeB (`ueransim-gnb`)**:
-  * Emulates a 5G NR base station.
-  * Connects to **AMF** over SCTP (`10.5.0.20:38412`) for control-plane signaling (NGAP).
-  * Connects to **UPF** over GTP-U (`10.5.0.40:2152`) for user-plane data forwarding.
+* **Primary gNodeB (`ueransim-gnb`)**:
+  * Emulates the primary 5G NR base station (`10.5.0.100`, NCI `0x000000010`, TAC `1`).
+  * Connects to **AMF** over SCTP (`10.5.0.20:38412`) for control-plane signaling (NGAP) and to **UPF** over GTP-U (`10.5.0.40:2152`) for user-plane data forwarding.
+* **Secondary gNodeB (`ueransim-gnb2`)**:
+  * Emulates a second 5G NR base station (`10.5.0.101`, NCI `0x000000020`, TAC `1`) enabling multi-cell coverage, idle-mode cell reselection, and N2/N3 path switchover.
 * **User Equipment (`ueransim-ue`)**:
-  * Emulates a 5G mobile terminal with a virtual SIM card.
+  * Emulates a 5G mobile terminal with a virtual USIM card.
   * Configured with test SUPI (`imsi-999700000000001`), Milenage root key ($K$), and Operator Code ($OP_c$).
-  * Creates virtual TUN interface (`uesimtun0`) once the PDU session is established, receiving an IPv4 address in subnet `10.45.0.0/16`.
+  * Establishes two concurrent QoS-differentiated virtual TUN interfaces:
+    * `uesimtun0` (`10.45.0.0/24`): DNN `internet` (**5QI 9** Best-Effort MBB, ARP Priority 8, Session-AMBR `100 Mbps DL / 50 Mbps UL`).
+    * `uesimtun1` (`10.45.1.0/24`): DNN `ims` (**5QI 1** Real-Time Conversational Voice, ARP Priority 1, Session-AMBR `1 Gbps DL / 1 Gbps UL`).
 
 ---
 
@@ -78,8 +81,9 @@ This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** networ
 | `open5gs-pcf` | `pcf` | `10.5.0.80` | `7777/tcp` | Policy and 5QI QoS Rules |
 | `open5gs-bsf` | `bsf` | `10.5.0.85` | `7777/tcp` | Binding Support Function (BSF) |
 | `open5gs-webui`| `webui` | `10.5.0.90` | `9999/tcp` | Operator Web Portal |
-| `ueransim-gnb` | `gnb` | `10.5.0.100` | — | Emulated 5G Base Station |
-| `ueransim-ue` | `ue` | `10.5.0.110` | — | Emulated User Equipment |
+| `ueransim-gnb` | `gnb` | `10.5.0.100` | — | Primary 5G Base Station (NCI `0x10`) |
+| `ueransim-gnb2`| `gnb2` | `10.5.0.101` | — | Secondary 5G Base Station (NCI `0x20`) |
+| `ueransim-ue` | `ue` | `10.5.0.110` | — | Emulated User Equipment (Dual-Session) |
 
 ---
 
