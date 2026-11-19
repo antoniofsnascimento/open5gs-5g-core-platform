@@ -77,9 +77,9 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * Independent recomputation and bit-for-bit verification of 3GPP TS 35.206 Milenage (`AUTN`) and TS 33.501 KDF key hierarchy ($K \rightarrow CK, IK \rightarrow K_{\text{AUSF}} \rightarrow K_{\text{SEAF}} \rightarrow K_{\text{AMF}} \rightarrow K_{\text{NASint}}, K_{\text{NASenc}}, K_{\text{gNB}}$) against wire captures (`scripts/audit_security.sh`).
   * Verification of 32-bit `128-5G-IA2` (AES-128-CMAC) NAS integrity tags (`0x9e8ddfbd` DL / `0xc21ea176` UL) and anti-bidding-down replayed UE security capabilities.
   * Identity privacy audit (SUCI vs. IMSI & 5G-GUTI pseudonymity) and live rogue subscriber rejection over `Nausf_UEAuthentication` ([Security Audit](docs/security-audit.md)).
-* [ ] **Phase 8 — End-to-End Evaluation & Demonstration**
-  * Final consolidated system validation and verification report.
-  * Live end-to-end demonstration.
+* [x] **Phase 8 — End-to-End Evaluation & Demonstration**
+  * Master 7-stage end-to-end verification orchestrator implemented (`scripts/run_all_verifications.sh`).
+  * Consolidated 3GPP Release 16/17 interface conformance matrix, KPI summary, and live demonstration playbook ([Evaluation Report](docs/evaluation-report.md)).
 
 ---
 
@@ -122,6 +122,7 @@ open5gs-5g-core-platform/
 │   ├── qos-analysis.md            # Phase 5 3GPP QoS model and 5QI benchmark report
 │   ├── mobility-analysis.md       # Phase 6 multi-gNodeB mobility & N2/N3 switchover
 │   ├── security-audit.md          # Phase 7 5G-AKA cryptographic hierarchy & NAS audit
+│   ├── evaluation-report.md       # Phase 8 consolidated evaluation & demo report
 │   └── adr/                       # Architecture Decision Records
 │       ├── README.md              # ADR index
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
@@ -133,7 +134,8 @@ open5gs-5g-core-platform/
 │   ├── analyze_signaling.sh       # Phase 4 containerized protocol analyzer
 │   ├── benchmark_qos.sh           # Phase 5 automated 5QI QoS benchmark suite
 │   ├── verify_mobility.sh         # Phase 6 multi-gNodeB mobility & switchover suite
-│   └── audit_security.sh          # Phase 7 5G-AKA KDF & 128-5G-IA2 cryptographic auditor
+│   ├── audit_security.sh          # Phase 7 5G-AKA KDF & 128-5G-IA2 cryptographic auditor
+│   └── run_all_verifications.sh   # Phase 8 master end-to-end evaluation orchestrator
 └── captures/                      # Storage for Wireshark captures (PCAP artifacts)
     ├── .gitkeep
     ├── 5g_sa_registration.pcap        # Phase 4 reference registration & data trace
@@ -394,7 +396,35 @@ For mathematical KDF specifications and the full 256-bit key hierarchy audit tab
 
 ---
 
-## 12. Git Workflow and Branching Strategy
+## 12. Phase 8 End-to-End Evaluation & Live Demonstration Guide
+
+To run the complete 7-stage automated platform evaluation across all architectural, signaling, QoS, mobility, and cryptographic requirements with a single command:
+
+```bash
+./scripts/run_all_verifications.sh
+```
+
+**Consolidated Scorecard Output**:
+```text
+Consolidated 5G Standalone Platform Evaluation Scorecard
+EVALUATION STAGE                                                     STATUS    
+-------------------------------------------------------------------- --------  
+Stage 1: Environment & Container Engine Validation (Phase 1)         PASS      
+Stage 2: 5G Core Deployment & Dual-5QI Subscriber Provisioning (Phase 2) PASS      
+Stage 3: Multi-gNodeB Mobility & N2/N3 Tunnel Switchover (Phase 6)   PASS      
+Stage 4: Radio Attachment & User-Plane Connectivity Verification (Phase 3) PASS      
+Stage 5: 3GPP Control & User-Plane Protocol Dissection (Phase 4)     PASS      
+Stage 6: QoS & 5QI Traffic Differentiation Benchmark (Phase 5)       PASS      
+Stage 7: 5G-AKA Cryptographic Hierarchy & NAS Security Audit (Phase 7) PASS      
+
+All 7/7 end-to-end 5G Standalone verification stages passed in 59s.
+```
+
+For the full 3GPP Release 16/17 interface conformance matrix, consolidated experimental KPI table, and interactive live demonstration playbook, refer to [End-to-End Evaluation Report](docs/evaluation-report.md).
+
+---
+
+## 13. Git Workflow and Branching Strategy
 
 To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
 
@@ -410,7 +440,7 @@ To maintain complete reproducibility, traceability, and high software engineerin
 
 ---
 
-## 13. Technical References & Specifications
+## 14. Technical References & Specifications
 
 * **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
 * **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
