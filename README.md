@@ -56,10 +56,13 @@ The objective of this platform is to deploy, operate, and analyze an end-to-end 
   * PDU Session established with TUN virtual interface `uesimtun0` (`10.45.0.3/32`).
   * End-to-end user-plane data forwarding verified with ICMP ping to UPF gateway (`10.45.0.1`).
   * Automated verification test suite added: `scripts/verify_attach.sh`.
-* [ ] **Phase 4 — Signaling Capture & Protocol Analysis (NAS/NGAP)**
-  * Wireshark / `tshark` capture on bridge interface `5g_sa_net`.
-  * Isolation of `Registration Request`, `Authentication Request/Response`, `Security Mode Command/Complete`, and `PDU Session Establishment`.
-  * Annotated PCAP trace artifact.
+* [x] **Phase 4 — Signaling Capture & Protocol Analysis (NAS/NGAP/PFCP/GTP-U)**
+  * Automated packet capture orchestrator implemented (`scripts/capture_traffic.sh`).
+  * End-to-end 5G SA signaling trace captured: `captures/5g_sa_registration.pcap`.
+  * Control-plane procedures dissected (NGAP setup, 5G-AKA authentication, Security Mode Control, PDU Session Establishment).
+  * User-plane N3 GTP-U encapsulation and ICMP echo data forwarding analyzed.
+  * Automated CLI protocol analyzer tool added (`scripts/analyze_signaling.sh`).
+  * Comprehensive 3GPP protocol specification and sequence documentation ([Signaling Analysis](docs/signaling-analysis.md)).
 * [ ] **Phase 5 — QoS & 5QI Traffic Differentiation**
   * Multi-flow simulation (Voice 5QI 1 vs. Video 5QI 4 / Best-Effort 5QI 9).
   * Throughput, latency, and jitter benchmark using `iperf3` and `ping`.
@@ -108,15 +111,19 @@ open5gs-5g-core-platform/
 │       └── open5gs-ue.yaml        # User Equipment (Mobile Terminal) configuration
 ├── docs/
 │   ├── architecture.md            # Detailed 3GPP 5G SA architecture reference
+│   ├── signaling-analysis.md      # Phase 4 signaling flow and Wireshark dissection
 │   └── adr/                       # Architecture Decision Records
 │       ├── README.md              # ADR index
 │       └── 0001-5g-sa-core-architecture-docker-containerization.md
 ├── scripts/
 │   ├── validate_environment.sh    # Pre-flight environment validator
 │   ├── provision_subscriber.sh    # Subscriber provisioning CLI script
-│   └── verify_attach.sh           # Phase 3 Attach and PDU session validator
+│   ├── verify_attach.sh           # Phase 3 Attach and PDU session validator
+│   ├── capture_traffic.sh         # Phase 4 automated traffic capture tool
+│   └── analyze_signaling.sh       # Phase 4 containerized protocol analyzer
 └── captures/                      # Storage for Wireshark captures (Phase 4 PCAP)
-    └── .gitkeep
+    ├── .gitkeep
+    └── 5g_sa_registration.pcap    # Reference 5G SA registration and data pcap trace
 ```
 
 ---
@@ -225,7 +232,53 @@ docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "ps-list"
 
 ---
 
-## 8. Git Workflow and Branching Strategy
+## 8. Phase 4 Signaling Capture & Protocol Analysis Guide
+
+### Capturing 5G SA Traffic
+To trigger a clean gNodeB transport setup, UE registration, PDU session establishment, and user-plane ICMP data traffic while recording a unified `.pcap` capture on the Docker network bridge, run:
+
+```bash
+./scripts/capture_traffic.sh [optional_output_name.pcap]
+```
+
+By default, this writes the packet capture to `captures/5g_sa_registration.pcap`.
+
+### Automated CLI Protocol Dissection
+Analyze the packet capture file directly from the terminal without local Wireshark dependencies:
+
+```bash
+./scripts/analyze_signaling.sh [captures/5g_sa_registration.pcap]
+```
+
+This tool runs a containerized Wireshark/`tshark` engine (`nicolaka/netshoot`) to:
+1. Print the complete protocol hierarchy (Ethernet -> IP -> SCTP/NGAP, UDP/PFCP, UDP/GTP-U/ICMP, TCP/HTTP2).
+2. Format control-plane sequences across N2 (NGAP) and N1 (NAS-5GS).
+3. Extract N4 (PFCP) session management transactions between SMF and UPF.
+4. Dissect N3 (GTP-U) user-plane tunnels, displaying outer endpoints, TEIDs, inner IP flows, and ICMP payloads.
+5. Execute an automated 10-point 3GPP conformance checklist.
+
+### Visual Inspection with Wireshark (macOS)
+To inspect the packet trace visually on macOS:
+
+```bash
+open -a Wireshark captures/5g_sa_registration.pcap
+```
+
+#### Essential Wireshark Display Filters:
+* **All Control Plane (NGAP)**: `ngap`
+* **NAS Mobility Management (5GMM)**: `nas-5gs.mm`
+* **NAS Session Management (5GSM)**: `nas-5gs.sm`
+* **N4 Session Control (PFCP)**: `pfcp`
+* **N3 User-Plane Tunnel (GTP-U)**: `gtp`
+* **Decapsulated User Data**: `icmp || ip.addr == 10.45.0.5`
+* **Service-Based Architecture (SBI)**: `http2`
+* **Unified Control Flow**: `ngap || pfcp || sctp.port == 38412 || udp.port == 8805`
+
+For a deep-dive analysis of all information elements, cryptographic keys, and sequence diagrams, refer to [Signaling Analysis Documentation](docs/signaling-analysis.md).
+
+---
+
+## 9. Git Workflow and Branching Strategy
 
 To maintain complete reproducibility, traceability, and high software engineering standards, the repository follows a disciplined Git Flow:
 
@@ -241,7 +294,7 @@ To maintain complete reproducibility, traceability, and high software engineerin
 
 ---
 
-## 9. Technical References & Specifications
+## 10. Technical References & Specifications
 
 * **Open5GS Official Documentation**: [open5gs.org/open5gs/docs](https://open5gs.org/open5gs/docs/)
 * **Nick vs Networking — 5G Core with Open5GS & UERANSIM**: [nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim](https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/)
