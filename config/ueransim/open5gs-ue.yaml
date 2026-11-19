@@ -38,6 +38,10 @@ sessions:
     apn: 'internet'
     slice:
       sst: 1
+  - type: 'IPv4'
+    apn: 'ims'
+    slice:
+      sst: 1
 
 # Configured NSSAI (Network Slice Selection Assistance Information)
 configured-nssai:

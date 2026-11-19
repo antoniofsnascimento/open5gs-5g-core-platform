@@ -13,5 +13,9 @@ upf:
     server:
       - address: 10.5.0.40
   session:
-    - subnet: 10.45.0.1/16
+    - subnet: 10.45.0.1/24
       dnn: internet
+      dev: ogstun
+    - subnet: 10.45.1.1/24
+      dnn: ims
+      dev: ogstun
