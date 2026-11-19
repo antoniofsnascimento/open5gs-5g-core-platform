@@ -15,9 +15,10 @@ amf: '8000'
 imei: '356938035643803'
 imeiSv: '4370816125816151'
 
-# gNodeB IP search address
+# gNodeB IP search list (Multi-Cell Coverage: gNB1 Cell 1 + gNB2 Cell 2)
 gnbSearchList:
   - 10.5.0.100
+  - 10.5.0.101
 
 # Unified Access Control (UAC) Configuration (3GPP TS 22.261)
 uacAic:
