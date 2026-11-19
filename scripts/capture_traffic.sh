@@ -72,10 +72,16 @@ for i in {1..25}; do
 done
 
 if [ "${SESSION_ACTIVE}" = true ]; then
-    UE_IP=$(echo "${PS_STATUS}" | grep "address:" | awk '{print $2}')
+    sleep 1
+    PS_STATUS=$(docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "ps-list" 2>/dev/null || true)
+    UE_IP=$(echo "${PS_STATUS}" | grep "address:" | awk '{print $2}' | paste -sd ',' -)
     echo -e "${GREEN}ACTIVE${NC} (UE IP: ${UE_IP})"
-    echo "  -> Generating N3 GTP-U user-plane ICMP traffic (ping -I uesimtun0 -c 5 10.45.0.1)..."
-    docker exec ueransim-ue ping -I uesimtun0 -c 5 -W 2 10.45.0.1 || true
+    echo "  -> Generating N3 GTP-U user-plane ICMP traffic on uesimtun0 (5QI 9)..."
+    docker exec ueransim-ue ping -I uesimtun0 -c 3 -W 2 10.45.0.1 || true
+    if docker exec ueransim-ue ip link show uesimtun1 &>/dev/null; then
+        echo "  -> Generating N3 GTP-U user-plane ICMP traffic on uesimtun1 (5QI 1)..."
+        docker exec ueransim-ue ping -I uesimtun1 -c 3 -W 2 10.45.0.1 || true
+    fi
 else
     echo -e "${YELLOW}WARNING${NC} (PDU session did not become active in time; stopping capture)"
 fi

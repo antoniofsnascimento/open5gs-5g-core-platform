@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provision subscriber in MongoDB for Open5GS 5G SA Core
+# Provision subscriber in MongoDB for Open5GS 5G SA Core with Differentiated 5QI QoS Profiles
 
 set -euo pipefail
 
@@ -8,17 +8,19 @@ KEY="${2:-465B5CE8B199B49FAA5F0A2EE238A6BC}"
 OPC="${3:-E8ED289DEBA952E4283B54E88E6183CA}"
 AMF="${4:-8000}"
 SST="${5:-1}"
-DNN="${6:-internet}"
+DNN_DEFAULT="${6:-internet}"
+DNN_PRIORITY="${7:-ims}"
 
 echo "Provisioning subscriber in Open5GS Core MongoDB..."
-echo "  IMSI: $IMSI"
-echo "  K:    $KEY"
-echo "  OPc:  $OPC"
-echo "  AMF:  $AMF"
-echo "  SST:  $SST"
-echo "  DNN:  $DNN"
+echo "  IMSI:         $IMSI"
+echo "  K:            $KEY"
+echo "  OPc:          $OPC"
+echo "  AMF:          $AMF"
+echo "  SST:          $SST"
+echo "  Session 1:    $DNN_DEFAULT (5QI 9 Best-Effort, ARP Prio 8, AMBR 100M DL / 50M UL)"
+echo "  Session 2:    $DNN_PRIORITY (5QI 1 Conversational Voice, ARP Prio 1, AMBR 1G DL / 1G UL)"
 
-docker exec -i mongodb mongosh open5gs --eval "
+docker exec -i mongodb mongosh open5gs --quiet --eval "
 db.subscribers.updateOne(
   { imsi: '$IMSI' },
   {
@@ -35,7 +37,24 @@ db.subscribers.updateOne(
           default_indicator: true,
           session: [
             {
-              name: '$DNN',
+              name: '$DNN_DEFAULT',
+              type: 1,
+              pcc_rule: [],
+              ambr: {
+                uplink: { value: 50, unit: 2 },
+                downlink: { value: 100, unit: 2 }
+              },
+              qos: {
+                index: 9,
+                arp: {
+                  priority_level: 8,
+                  pre_emption_capability: 1,
+                  pre_emption_vulnerability: 2
+                }
+              }
+            },
+            {
+              name: '$DNN_PRIORITY',
               type: 1,
               pcc_rule: [],
               ambr: {
@@ -43,10 +62,10 @@ db.subscribers.updateOne(
                 downlink: { value: 1, unit: 3 }
               },
               qos: {
-                index: 9,
+                index: 1,
                 arp: {
-                  priority_level: 8,
-                  pre_emption_capability: 1,
+                  priority_level: 1,
+                  pre_emption_capability: 2,
                   pre_emption_vulnerability: 1
                 }
               }
@@ -54,21 +73,21 @@ db.subscribers.updateOne(
           ]
         }
       ],
-      security: {
-        k: '$KEY',
-        amf: '$AMF',
-        op: null,
-        opc: '$OPC',
-        sqn: Long('0')
-      },
+      'security.k': '$KEY',
+      'security.amf': '$AMF',
+      'security.op': null,
+      'security.opc': '$OPC',
       ambr: {
         uplink: { value: 1, unit: 3 },
         downlink: { value: 1, unit: 3 }
       }
+    },
+    \$setOnInsert: {
+      'security.sqn': Long('0')
     }
   },
   { upsert: true }
 );
 "
 
-echo "Subscriber $IMSI provisioned successfully."
+echo "Subscriber $IMSI provisioned with differentiated 5QI 9 and 5QI 1 profiles."

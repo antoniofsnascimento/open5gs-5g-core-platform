@@ -36,7 +36,7 @@ fi
 echo -n "[3/4] Verifying PDU Session Establishment & TUN interface... "
 PS_STATUS=$(docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "ps-list" 2>/dev/null || true)
 if echo "$PS_STATUS" | grep -q "state: PS-ACTIVE"; then
-    UE_IP=$(echo "$PS_STATUS" | grep "address:" | awk '{print $2}')
+    UE_IP=$(echo "$PS_STATUS" | grep "address:" | awk '{print $2}' | paste -sd ',' -)
     echo -e "${GREEN}PASS${NC} (PDU Session Active, IP: ${UE_IP})"
 else
     echo -e "${RED}FAIL${NC} (PDU session not active)"
