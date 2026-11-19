@@ -1,0 +1,23 @@
+# UERANSIM Secondary gNodeB (gNB2) configuration for 5G SA Mobility & Handover (3GPP TS 38.413)
+
+mcc: '999'          # Mobile Country Code (Test PLMN)
+mnc: '70'           # Mobile Network Code
+nci: '0x000000020'  # Distinct NR Cell Identity (gNB2 Cell 2)
+idLength: 32        # Length of gNodeB ID in bits
+tac: 1              # Tracking Area Code (Intra-AMF / Intra-TA Mobility)
+
+linkIp: 10.5.0.101  # gNB2 Local IP for simulated radio link (Uu)
+ngapIp: 10.5.0.101  # gNB2 IP for N2 (NGAP/SCTP) signaling
+gtpIp: 10.5.0.101   # gNB2 IP for N3 (GTP-U) user plane traffic
+
+# AMF endpoint for N2 SCTP association
+amfConfigs:
+  - address: 10.5.0.20
+    port: 38412
+
+# Supported network slices
+slices:
+  - sst: 1
+
+# Ignore stream numbers if SCTP multi-streaming is not strictly enforced
+ignoreStreamIds: true

@@ -196,7 +196,7 @@ services:
     depends_on:
       - mongodb
 
-  # UERANSIM gNodeB (Base Station)
+  # UERANSIM gNodeB 1 (Primary Base Station - Cell 1)
   ueransim-gnb:
     image: gradiant/ueransim:3.2.6
     container_name: ueransim-gnb
@@ -215,6 +215,29 @@ services:
     networks:
       5g_sa_net:
         ipv4_address: 10.5.0.100
+    depends_on:
+      - open5gs-amf
+      - open5gs-upf
+
+  # UERANSIM gNodeB 2 (Secondary Base Station - Cell 2 for Mobility/Handover)
+  ueransim-gnb2:
+    image: gradiant/ueransim:3.2.6
+    container_name: ueransim-gnb2
+    profiles:
+      - ueransim
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    entrypoint:
+      - nr-gnb
+      - -c
+      - /ueransim/config/open5gs-gnb2.yaml
+    volumes:
+      - ./config/ueransim/open5gs-gnb2.yaml:/ueransim/config/open5gs-gnb2.yaml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.101
     depends_on:
       - open5gs-amf
       - open5gs-upf
