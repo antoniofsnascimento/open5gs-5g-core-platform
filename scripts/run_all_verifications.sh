@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Master End-to-End Verification & Evaluation Orchestrator for 5G Standalone Platform (Phase 8)
-# Sequentially executes all 7 architectural, signaling, QoS, mobility, and cryptographic test suites
+# Sequentially executes all 8 architectural, signaling, QoS, mobility, handover and cryptographic test suites
 
 set -euo pipefail
 
@@ -14,6 +14,7 @@ NC='\033[0m'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 START_TS=$(date +%s)
+TOTAL_STAGES=8
 
 echo -e "${BLUE}5G Standalone (SA) Platform - Master End-to-End Evaluation Suite (Phase 8)${NC}"
 echo ""
@@ -24,13 +25,13 @@ run_stage() {
     local stage_num="$1"
     local stage_title="$2"
     shift 2
-    echo -e "${CYAN}>>> [Stage ${stage_num}/7] ${stage_title}${NC}"
+    echo -e "${CYAN}>>> [Stage ${stage_num}/${TOTAL_STAGES}] ${stage_title}${NC}"
     if "$@"; then
         STAGE_RESULTS+=("Stage ${stage_num}: ${stage_title}|PASS")
-        echo -e "${GREEN}<<< [Stage ${stage_num}/7] PASSED${NC}"
+        echo -e "${GREEN}<<< [Stage ${stage_num}/${TOTAL_STAGES}] PASSED${NC}"
     else
         STAGE_RESULTS+=("Stage ${stage_num}: ${stage_title}|FAIL")
-        echo -e "${RED}<<< [Stage ${stage_num}/7] FAILED${NC}"
+        echo -e "${RED}<<< [Stage ${stage_num}/${TOTAL_STAGES}] FAILED${NC}"
         exit 1
     fi
     echo ""
@@ -79,6 +80,9 @@ run_stage 6 "QoS & 5QI Traffic Differentiation Benchmark (Phase 5)" \
 run_stage 7 "5G-AKA Cryptographic Hierarchy & NAS Security Audit (Phase 7)" \
     "${SCRIPT_DIR}/audit_security.sh" "${PROJECT_ROOT}/captures/5g_sa_registration.pcap"
 
+run_stage 8 "Connected-Mode Xn & N2 Intra-AMF Handover (Phase 6)" \
+    "${SCRIPT_DIR}/verify_handover.sh"
+
 END_TS=$(date +%s)
 ELAPSED=$((END_TS - START_TS))
 
@@ -91,4 +95,4 @@ for entry in "${STAGE_RESULTS[@]}"; do
     printf "%-68s ${GREEN}%-10s${NC}\n" "${title}" "${status}"
 done
 echo ""
-echo -e "${GREEN}All 7/7 end-to-end 5G Standalone verification stages passed in ${ELAPSED}s.${NC}"
+echo -e "${GREEN}All ${TOTAL_STAGES}/${TOTAL_STAGES} end-to-end 5G Standalone verification stages passed in ${ELAPSED}s.${NC}"
