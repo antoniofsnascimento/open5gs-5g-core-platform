@@ -281,3 +281,44 @@ services:
         ipv4_address: 10.5.0.110
     depends_on:
       - ueransim-gnb
+
+  # PacketRusher: gNodeB A (10.5.0.120), gNodeB B (10.5.0.121) and one UE in a single process,
+  # used for connected-mode Xn and N2 handover, which UERANSIM 3.2.6 does not implement (ADR-006).
+  # The second N2/N3 address is added to the interface before PacketRusher starts.
+  packetrusher:
+    image: ghcr.io/hewlettpackard/packetrusher:v2.0.0
+    container_name: packetrusher
+    profiles:
+      - handover
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    entrypoint:
+      - bash
+      - -c
+    command:
+      - >-
+        ip address add 10.5.0.121/16 dev eth0 &&
+        exec /packetrusher/packetrusher --tunnel-backend userspace multi-ue
+        --number-of-ues 1 --number-of-gnbs 2 --tunnel --control-socket /tmp/packetrusher.sock
+    volumes:
+      - ./config/packetrusher/packetrusher.yaml:/packetrusher/config/config.yml:ro
+    networks:
+      5g_sa_net:
+        ipv4_address: 10.5.0.120
+        # Fixed MAC: 10.5.0.121 is added inside the container, so Docker never announces it. With a new
+        # MAC on every recreation, the AMF would keep a stale ARP entry for it and the SCTP setup of
+        # gNodeB B would time out.
+        mac_address: 02:42:0a:05:00:78
+    depends_on:
+      open5gs-amf:
+        condition: service_healthy
+      open5gs-smf:
+        condition: service_started
+      open5gs-upf:
+        condition: service_started
