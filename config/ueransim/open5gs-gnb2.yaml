@@ -1,10 +1,10 @@
-# UERANSIM Secondary gNodeB (gNB2) configuration for 5G SA Mobility & Handover (3GPP TS 38.413)
+# UERANSIM Secondary gNodeB (gNB2) configuration for idle-mode mobility tests (3GPP TS 38.413)
 
 mcc: '999'          # Mobile Country Code (Test PLMN)
 mnc: '70'           # Mobile Network Code
 nci: '0x000000020'  # Distinct NR Cell Identity (gNB2 Cell 2)
 idLength: 32        # Length of gNodeB ID in bits
-tac: 1              # Tracking Area Code (Intra-AMF / Intra-TA Mobility)
+tac: 1              # Same TAC as gNB1: moving between them needs no Registration Update
 
 linkIp: 10.5.0.101  # gNB2 Local IP for simulated radio link (Uu)
 ngapIp: 10.5.0.101  # gNB2 IP for N2 (NGAP/SCTP) signaling

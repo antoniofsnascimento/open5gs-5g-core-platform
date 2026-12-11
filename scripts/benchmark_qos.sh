@@ -1,135 +1,221 @@
 #!/usr/bin/env bash
-# Automated 5G Standalone (SA) QoS & 5QI Traffic Differentiation Benchmark Suite (Phase 5)
-# Evaluates control-plane 5QI session policies and user-plane throughput, jitter, and latency
+# QoS benchmark for the two PDU sessions (Phase 5).
+#
+# Session "internet" (uesimtun0) uses 5QI 9 and session "ims" (uesimtun1) uses 5QI 7.
+# Neither UERANSIM nor the Open5GS UPF schedules packets by 5QI, so the benchmark
+# separates two questions instead of mixing them:
+#   A. Is the Session-AMBR sent in PFCP/NGAP actually enforced? (no tc at all)
+#   B. What does 5QI-aware priority scheduling change at a shared bottleneck?
+#      The bottleneck and the scheduler are emulated with tc on the UPF downlink
+#      (ogstun), and compared against a plain FIFO bottleneck of the same rate.
+# Every run is repeated and the raw iperf3/ping output is kept under results/qos/.
 
 set -euo pipefail
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-CYAN='\033[0;36m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
+UE_CONTAINER="ueransim-ue"
+UPF_CONTAINER="open5gs-upf"
+UE_CLI_NAME="imsi-999700000000001"
+UPF_GATEWAY="10.45.0.1"
+REPETITIONS="${QOS_REPETITIONS:-3}"
+# Unpaced TCP near 1 Gbit/s saturates the simulated UE-gNB link (RLS) and UERANSIM
+# declares a radio link failure, so the ims session (AMBR 1 Gbit/s) is paced well below it.
+IMS_TCP_PACING="200M"
+BOTTLENECK_RATE="20mbit"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RESULTS_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)/results/qos/$(date -u +%Y%m%dT%H%M%SZ)"
 
-echo -e "${BLUE}5G SA Phase 5 - QoS & 5QI Traffic Differentiation Benchmark${NC}"
-echo ""
+main() {
+    echo "5G SA Phase 5 - QoS benchmark (5QI 9 vs 5QI 7)"
+    mkdir -p "${RESULTS_DIR}"
+    resolve_session_addresses
+    trap cleanup_traffic_control EXIT
 
-ALL_PASSED=true
+    cleanup_traffic_control
+    start_iperf_servers
+    ensure_sessions_alive
+    run_ambr_experiment
 
-# 1. Control-Plane Verification of Dual PDU Sessions and Negotiated Session-AMBR
-echo -e "${CYAN}[1/5] Verifying Control-Plane 5QI Profiles & Dual PDU Sessions...${NC}"
-PS_LIST=$(docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "ps-list" 2>/dev/null || true)
+    ensure_sessions_alive
+    run_bottleneck_experiment "fifo"
+    ensure_sessions_alive
+    run_bottleneck_experiment "priority"
 
-IP_5QI9=$(docker exec ueransim-ue ip -4 addr show uesimtun0 2>/dev/null | awk '/inet / {split($2,a,"/"); print a[1]}' || true)
-IP_5QI1=$(docker exec ueransim-ue ip -4 addr show uesimtun1 2>/dev/null | awk '/inet / {split($2,a,"/"); print a[1]}' || true)
+    write_summary
+    echo "Raw results and summary: ${RESULTS_DIR}"
+    if grep -Fqs "gave up" "${RESULTS_DIR}/retries.txt"; then
+        echo "FAIL: some measurements are missing (see retries.txt)." >&2
+        exit 1
+    fi
+}
 
-AMBR_5QI9=$(echo "${PS_LIST}" | grep -A 10 "apn: internet" | grep "ambr:" | sed 's/^[[:space:]]*ambr: //' || true)
-AMBR_5QI1=$(echo "${PS_LIST}" | grep -A 10 "apn: ims" | grep "ambr:" | sed 's/^[[:space:]]*ambr: //' || true)
+resolve_session_addresses() {
+    INTERNET_IP="$(tun_address uesimtun0)"
+    IMS_IP="$(tun_address uesimtun1)"
+    if [ -z "${INTERNET_IP}" ] || [ -z "${IMS_IP}" ]; then
+        echo "FAIL: uesimtun0 (internet) and uesimtun1 (ims) must both be up." >&2
+        exit 1
+    fi
+    docker exec "${UE_CONTAINER}" nr-cli "${UE_CLI_NAME}" --exec "ps-list" > "${RESULTS_DIR}/ps-list.txt"
+    echo "[1/4] Sessions: internet ${INTERNET_IP} (uesimtun0), ims ${IMS_IP} (uesimtun1)"
+}
 
-if [ -n "${IP_5QI9}" ] && [ -n "${IP_5QI1}" ]; then
-    echo -e "  -> PDU Session 1 (DNN: internet | 5QI 9 Best-Effort): ${GREEN}ACTIVE${NC} on uesimtun0 (${IP_5QI9}) | AMBR: ${AMBR_5QI9}"
-    echo -e "  -> PDU Session 2 (DNN: ims      | 5QI 1 Real-Time):   ${GREEN}ACTIVE${NC} on uesimtun1 (${IP_5QI1}) | AMBR: ${AMBR_5QI1}"
-else
-    echo -e "  -> ${RED}FAIL${NC}: Both uesimtun0 (internet) and uesimtun1 (ims) must be active."
+# A radio link failure leaves the UE CM-CONNECTED with only one session's user plane
+# restored, so both sessions are pinged before each experiment and the UE is
+# re-attached if one of them is dead. Every recovery is logged.
+ensure_sessions_alive() {
+    if session_responds uesimtun0 && session_responds uesimtun1; then
+        return 0
+    fi
+    echo "user plane down before an experiment, UE restarted" >> "${RESULTS_DIR}/retries.txt"
+    docker restart "${UE_CONTAINER}" >/dev/null
+    local attempt
+    for attempt in $(seq 1 30); do
+        sleep 1
+        if session_responds uesimtun0 && session_responds uesimtun1; then
+            resolve_session_addresses
+            return 0
+        fi
+    done
+    echo "FAIL: PDU sessions did not recover after restarting the UE." >&2
     exit 1
-fi
-echo ""
+}
 
-# 2. Configure Data-Plane Traffic Control (HTB + SFQ Priority Queuing) Aligned with 3GPP 5QI
-echo -n "[2/5] Applying Data-Plane 5QI Priority Schedulers (HTB + SFQ/TBF)... "
-docker exec open5gs-upf bash -c "
-tc qdisc del dev ogstun root 2>/dev/null || true
-tc qdisc add dev ogstun root handle 1: htb default 20 r2q 100
-tc class add dev ogstun parent 1: classid 1:1 htb rate 1000mbit ceil 1000mbit
-tc class add dev ogstun parent 1:1 classid 1:10 htb rate 500mbit ceil 1000mbit prio 1
-tc qdisc add dev ogstun parent 1:10 handle 10: sfq perturb 10
-tc class add dev ogstun parent 1:1 classid 1:20 htb rate 100mbit ceil 100mbit prio 5
-tc qdisc add dev ogstun parent 1:20 handle 20: bfifo limit 512kb
-tc filter add dev ogstun protocol ip parent 1:0 prio 1 u32 match ip dst 10.45.1.0/24 flowid 1:10
-tc filter add dev ogstun protocol ip parent 1:0 prio 5 u32 match ip dst 10.45.0.0/24 flowid 1:20
-" &>/dev/null
+session_responds() {
+    docker exec "${UE_CONTAINER}" ping -I "$1" -c 1 -W 2 "${UPF_GATEWAY}" &>/dev/null
+}
 
-docker exec ueransim-ue bash -c "
-tc qdisc del dev uesimtun0 root 2>/dev/null || true
-tc qdisc del dev uesimtun1 root 2>/dev/null || true
-tc qdisc add dev uesimtun0 root tbf rate 50mbit burst 64kbit latency 80ms
-tc qdisc add dev uesimtun1 root sfq perturb 10
-" &>/dev/null
-echo -e "${GREEN}OK${NC}"
-echo ""
+tun_address() {
+    docker exec "${UE_CONTAINER}" ip -4 addr show "$1" 2>/dev/null \
+        | awk '/inet / {split($2, address, "/"); print address[1]}'
+}
 
-# Start iperf3 server instances on UPF Data Network Gateway (10.45.0.1)
-docker exec open5gs-upf pkill iperf3 &>/dev/null || true
-docker exec -d open5gs-upf iperf3 -s -B 10.45.0.1 -p 5201
-docker exec -d open5gs-upf iperf3 -s -B 10.45.0.1 -p 5202
-sleep 1
+start_iperf_servers() {
+    docker exec "${UPF_CONTAINER}" pkill iperf3 &>/dev/null || true
+    local port
+    for port in 5201 5202 5203; do
+        docker exec -d "${UPF_CONTAINER}" iperf3 -s -B "${UPF_GATEWAY}" -p "${port}"
+    done
+    sleep 1
+}
 
-# 3. Benchmark TCP Uplink and Downlink Throughput (5QI 9 vs 5QI 1)
-echo -e "${CYAN}[3/5] Running TCP Throughput Benchmarks (iperf3 Uplink & Downlink)...${NC}"
+# Experiment A: TCP throughput per session and direction, with no tc anywhere.
+run_ambr_experiment() {
+    echo "[2/4] Experiment A - Session-AMBR enforcement (no tc, ${REPETITIONS} runs x 5 s)"
+    local run
+    for run in $(seq 1 "${REPETITIONS}"); do
+        run_tcp_throughput "internet" "${INTERNET_IP}" "ul" "${run}"
+        run_tcp_throughput "internet" "${INTERNET_IP}" "dl" "${run}"
+        run_tcp_throughput "ims" "${IMS_IP}" "ul" "${run}" -b "${IMS_TCP_PACING}"
+        run_tcp_throughput "ims" "${IMS_IP}" "dl" "${run}" -b "${IMS_TCP_PACING}"
+    done
+}
 
-echo -n "  -> Measuring 5QI 9 (internet / uesimtun0) Uplink...   "
-UL_5QI9_BPS=$(docker exec ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI9}" -p 5201 -t 3 -J 2>/dev/null | awk -F':' '/"bits_per_second"/ {bps=$2} END {gsub(/[^0-9.eE+-]/, "", bps); printf "%.2f", bps / 1000000}')
-echo -e "${YELLOW}${UL_5QI9_BPS} Mbps${NC} (Policy AMBR: 50 Mbps)"
+run_tcp_throughput() {
+    local session="$1" source_ip="$2" direction="$3" run="$4"
+    shift 4
+    local reverse_flag=("$@")
+    [ "${direction}" = "dl" ] && reverse_flag+=(-R)
+    run_iperf "${RESULTS_DIR}/A_${session}_${direction}_run${run}.json" 5201 \
+        -B "${source_ip}" -t 5 ${reverse_flag[@]+"${reverse_flag[@]}"}
+}
 
-echo -n "  -> Measuring 5QI 1 (ims      / uesimtun1) Uplink...   "
-UL_5QI1_BPS=$(docker exec ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI1}" -p 5202 -t 3 -J 2>/dev/null | awk -F':' '/"bits_per_second"/ {bps=$2} END {gsub(/[^0-9.eE+-]/, "", bps); printf "%.2f", bps / 1000000}')
-echo -e "${GREEN}${UL_5QI1_BPS} Mbps${NC} (Policy AMBR: 1000 Mbps)"
+# Experiment B: bulk TCP download on the internet session saturates a shared
+# downlink bottleneck while latency (ping) and voice-like UDP jitter are measured
+# on both sessions.
+run_bottleneck_experiment() {
+    local scheduler="$1"
+    echo "[3/4] Experiment B - ${BOTTLENECK_RATE} downlink bottleneck, scheduler: ${scheduler}"
+    apply_bottleneck "${scheduler}"
+    local run
+    for run in $(seq 1 "${REPETITIONS}"); do
+        measure_under_load "${scheduler}" "${run}"
+    done
+    cleanup_traffic_control
+}
 
-echo -n "  -> Measuring 5QI 9 (internet / uesimtun0) Downlink... "
-DL_5QI9_BPS=$(docker exec ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI9}" -p 5201 -t 3 -R -J 2>/dev/null | awk -F':' '/"bits_per_second"/ {bps=$2} END {gsub(/[^0-9.eE+-]/, "", bps); printf "%.2f", bps / 1000000}')
-echo -e "${YELLOW}${DL_5QI9_BPS} Mbps${NC} (Policy AMBR: 100 Mbps)"
+apply_bottleneck() {
+    local scheduler="$1"
+    if [ "${scheduler}" = "fifo" ]; then
+        # One queue for everybody: what a scheduler without QoS awareness does.
+        docker exec "${UPF_CONTAINER}" sh -c "
+            tc qdisc add dev ogstun root handle 1: htb default 1 r2q 100
+            tc class add dev ogstun parent 1: classid 1:1 htb rate ${BOTTLENECK_RATE} ceil ${BOTTLENECK_RATE}
+            tc qdisc add dev ogstun parent 1:1 handle 10: bfifo limit 256kb"
+    else
+        # Same link rate, but 5QI 7 (priority level 70) is served before 5QI 9 (level 90).
+        docker exec "${UPF_CONTAINER}" sh -c "
+            tc qdisc add dev ogstun root handle 1: htb default 20 r2q 100
+            tc class add dev ogstun parent 1: classid 1:1 htb rate ${BOTTLENECK_RATE} ceil ${BOTTLENECK_RATE}
+            tc class add dev ogstun parent 1:1 classid 1:10 htb rate 2mbit ceil ${BOTTLENECK_RATE} prio 1
+            tc class add dev ogstun parent 1:1 classid 1:20 htb rate 18mbit ceil ${BOTTLENECK_RATE} prio 5
+            tc qdisc add dev ogstun parent 1:10 handle 10: sfq perturb 10
+            tc qdisc add dev ogstun parent 1:20 handle 20: bfifo limit 256kb
+            tc filter add dev ogstun protocol ip parent 1:0 prio 1 u32 match ip dst 10.45.1.0/24 flowid 1:10
+            tc filter add dev ogstun protocol ip parent 1:0 prio 5 u32 match ip dst 10.45.0.0/24 flowid 1:20"
+    fi
+    docker exec "${UPF_CONTAINER}" tc -s qdisc show dev ogstun > "${RESULTS_DIR}/B_${scheduler}_tc.txt"
+}
 
-echo -n "  -> Measuring 5QI 1 (ims      / uesimtun1) Downlink... "
-DL_5QI1_BPS=$(docker exec ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI1}" -p 5202 -t 3 -R -J 2>/dev/null | awk -F':' '/"bits_per_second"/ {bps=$2} END {gsub(/[^0-9.eE+-]/, "", bps); printf "%.2f", bps / 1000000}')
-echo -e "${GREEN}${DL_5QI1_BPS} Mbps${NC} (Policy AMBR: 1000 Mbps)"
-echo ""
+measure_under_load() {
+    local scheduler="$1" run="$2"
+    local prefix="${RESULTS_DIR}/B_${scheduler}_run${run}"
 
-# 4. Benchmark Real-Time UDP Voice/Media Stream (Jitter & Loss)
-echo -e "${CYAN}[4/5] Running Real-Time UDP Stream Benchmark (VoNR Jitter & Loss)...${NC}"
+    run_iperf "${prefix}_bulk_internet.json" 5201 -B "${INTERNET_IP}" -t 16 -R &
+    local bulk_pid=$!
+    sleep 3
 
-UDP_9_OUT=$(docker exec ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI9}" -p 5201 -u -b 10M -t 2 2>/dev/null | grep "receiver" | tail -n 1 || true)
-JITTER_5QI9=$(echo "${UDP_9_OUT}" | awk '{for(i=1;i<=NF;i++) if($i=="ms") print $(i-1)}')
-LOSS_5QI9=$(echo "${UDP_9_OUT}" | grep -oE '\([0-9.]+%\)' | tr -d '()' || echo "0%")
+    docker exec "${UE_CONTAINER}" ping -I uesimtun0 -c 20 -i 0.2 "${UPF_GATEWAY}" > "${prefix}_ping_internet.txt" &
+    docker exec "${UE_CONTAINER}" ping -I uesimtun1 -c 20 -i 0.2 "${UPF_GATEWAY}" > "${prefix}_ping_ims.txt"
+    wait_for_children_except "${bulk_pid}"
 
-UDP_1_OUT=$(docker exec ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI1}" -p 5202 -u -b 10M -t 2 2>/dev/null | grep "receiver" | tail -n 1 || true)
-JITTER_5QI1=$(echo "${UDP_1_OUT}" | awk '{for(i=1;i<=NF;i++) if($i=="ms") print $(i-1)}')
-LOSS_5QI1=$(echo "${UDP_1_OUT}" | grep -oE '\([0-9.]+%\)' | tr -d '()' || echo "0%")
+    # 64 kbit/s with 160-byte payloads approximates a G.711-like voice stream.
+    run_iperf "${prefix}_udp_internet.json" 5202 -B "${INTERNET_IP}" -u -b 64k -l 160 -t 6 -R &
+    run_iperf "${prefix}_udp_ims.json" 5203 -B "${IMS_IP}" -u -b 64k -l 160 -t 6 -R
+    wait
+}
 
-echo -e "  -> 5QI 9 (Best-Effort) UDP Stream: Jitter = ${YELLOW}${JITTER_5QI9} ms${NC}, Loss = ${LOSS_5QI9}"
-echo -e "  -> 5QI 1 (Real-Time)   UDP Stream: Jitter = ${GREEN}${JITTER_5QI1} ms${NC}, Loss = ${LOSS_5QI1}"
-echo ""
+# iperf3 3.9 can hang forever when a control packet is lost, so every run has a
+# hard timeout and up to 3 attempts. Retries are logged so they stay visible.
+run_iperf() {
+    local output_file="$1" port="$2"
+    shift 2
+    local attempt
+    for attempt in 1 2 3; do
+        if docker exec "${UE_CONTAINER}" timeout 30 iperf3 -c "${UPF_GATEWAY}" -p "${port}" \
+            --connect-timeout 3000 -J "$@" > "${output_file}" 2>/dev/null; then
+            # TCP reports carry "sum_received", UDP reports carry "jitter_ms"
+            grep -Eq '"sum_received"|"jitter_ms"' "${output_file}" && return 0
+        fi
+        echo "$(basename "${output_file}"): attempt ${attempt} failed, restarting server on port ${port}" >> "${RESULTS_DIR}/retries.txt"
+        restart_iperf_server "${port}"
+    done
+    echo "$(basename "${output_file}"): gave up after 3 attempts" >> "${RESULTS_DIR}/retries.txt"
+}
 
-# 5. Benchmark Latency Under Congestion (Saturating Downlink while Measuring RTT)
-echo -e "${CYAN}[5/5] Measuring Latency Under Load (Priority Queuing vs. Best-Effort Congestion)...${NC}"
-docker exec -d ueransim-ue iperf3 -c 10.45.0.1 -B "${IP_5QI9}" -p 5201 -t 5 -R &>/dev/null
-sleep 1
+restart_iperf_server() {
+    local port="$1"
+    docker exec "${UPF_CONTAINER}" pkill -f "iperf3 -s -B ${UPF_GATEWAY} -p ${port}" &>/dev/null || true
+    docker exec -d "${UPF_CONTAINER}" iperf3 -s -B "${UPF_GATEWAY}" -p "${port}"
+    sleep 1
+}
 
-RTT_LOADED_5QI9=$(docker exec ueransim-ue ping -I uesimtun0 -c 5 -i 0.3 -W 2 10.45.0.1 2>/dev/null | tail -1 | awk -F '/' '{print $5}')
-RTT_LOADED_5QI1=$(docker exec ueransim-ue ping -I uesimtun1 -c 5 -i 0.3 -W 2 10.45.0.1 2>/dev/null | tail -1 | awk -F '/' '{print $5}')
+wait_for_children_except() {
+    local excluded_pid="$1" child_pid
+    for child_pid in $(jobs -p); do
+        [ "${child_pid}" = "${excluded_pid}" ] || wait "${child_pid}"
+    done
+}
 
-wait 2>/dev/null || true
-docker exec open5gs-upf pkill iperf3 &>/dev/null || true
+cleanup_traffic_control() {
+    docker exec "${UPF_CONTAINER}" tc qdisc del dev ogstun root &>/dev/null || true
+    docker exec "${UE_CONTAINER}" tc qdisc del dev uesimtun0 root &>/dev/null || true
+    docker exec "${UE_CONTAINER}" tc qdisc del dev uesimtun1 root &>/dev/null || true
+}
 
-echo -e "  -> Loaded RTT on 5QI 9 (internet / uesimtun0 under saturation): ${YELLOW}${RTT_LOADED_5QI9} ms${NC}"
-echo -e "  -> Loaded RTT on 5QI 1 (ims      / uesimtun1 priority queue):   ${GREEN}${RTT_LOADED_5QI1} ms${NC}"
-echo ""
+write_summary() {
+    echo "[4/4] Summary (mean ± standard deviation over ${REPETITIONS} runs)"
+    python3 -I "${SCRIPT_DIR}/summarize_qos.py" "${RESULTS_DIR}" | tee "${RESULTS_DIR}/summary.md"
+    docker exec "${UPF_CONTAINER}" pkill iperf3 &>/dev/null || true
+}
 
-# Summary Table
-printf "%-18s %-12s %-18s %-14s %-14s %-12s %-14s\n" "SESSION / DNN" "3GPP 5QI" "UE TUN / IP" "UL BITRATE" "DL BITRATE" "UDP JITTER" "LOADED RTT"
-printf "%-18s %-12s %-18s %-14s %-14s %-12s %-14s\n" "-----------------" "-----------" "-----------------" "-------------" "-------------" "-----------" "-------------"
-printf "%-18s %-12s %-18s %-14s %-14s %-12s %-14s\n" "internet (MBB)" "5QI 9 (P8)" "uesimtun0 (${IP_5QI9})" "${UL_5QI9_BPS} Mbps" "${DL_5QI9_BPS} Mbps" "${JITTER_5QI9} ms" "${RTT_LOADED_5QI9} ms"
-printf "%-18s %-12s %-18s %-14s %-14s %-12s %-14s\n" "ims (Real-Time)" "5QI 1 (P1)" "uesimtun1 (${IP_5QI1})" "${UL_5QI1_BPS} Mbps" "${DL_5QI1_BPS} Mbps" "${JITTER_5QI1} ms" "${RTT_LOADED_5QI1} ms"
-echo ""
-
-# Validate Differentiation Assertions
-DL_RATIO_OK=$(awk -v d1="${DL_5QI1_BPS}" -v d9="${DL_5QI9_BPS}" 'BEGIN {print (d1 > d9 * 3.0) ? "1" : "0"}')
-UL_RATIO_OK=$(awk -v u1="${UL_5QI1_BPS}" -v u9="${UL_5QI9_BPS}" 'BEGIN {print (u1 > u9 * 3.0) ? "1" : "0"}')
-RTT_DIFF_OK=$(awk -v r1="${RTT_LOADED_5QI1}" -v r9="${RTT_LOADED_5QI9}" 'BEGIN {print (r1 < r9) ? "1" : "0"}')
-
-if [ "${DL_RATIO_OK}" = "1" ] && [ "${UL_RATIO_OK}" = "1" ] && [ "${RTT_DIFF_OK}" = "1" ]; then
-    echo -e "${GREEN}All Phase 5 QoS & 5QI traffic differentiation benchmarks passed successfully.${NC}"
-    exit 0
-else
-    echo -e "${RED}One or more Phase 5 QoS differentiation thresholds were not met.${NC}"
-    exit 1
-fi
+main "$@"

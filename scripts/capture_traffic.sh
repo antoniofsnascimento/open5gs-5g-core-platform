@@ -51,8 +51,12 @@ fi
 
 # 3. Trigger clean gNodeB NGAP setup and UE 5G-AKA registration
 echo -e "[3/5] Triggering full 5G SA signaling sequence..."
-echo "  -> Stopping UE..."
-docker compose -f "${PROJECT_ROOT}/docker-compose.yaml" stop ueransim-ue &>/dev/null
+echo "  -> Stopping UE and gNodeB 2 (so the UE attaches deterministically to gNodeB 1)..."
+GNB2_WAS_RUNNING=false
+if docker ps --format '{{.Names}}' | grep -q "^ueransim-gnb2$"; then
+    GNB2_WAS_RUNNING=true
+fi
+docker compose -f "${PROJECT_ROOT}/docker-compose.yaml" stop ueransim-ue ueransim-gnb2 &>/dev/null
 echo "  -> Restarting gNodeB (initiating NG Setup with AMF)..."
 docker compose -f "${PROJECT_ROOT}/docker-compose.yaml" restart ueransim-gnb &>/dev/null
 sleep 3
@@ -79,7 +83,7 @@ if [ "${SESSION_ACTIVE}" = true ]; then
     echo "  -> Generating N3 GTP-U user-plane ICMP traffic on uesimtun0 (5QI 9)..."
     docker exec ueransim-ue ping -I uesimtun0 -c 3 -W 2 10.45.0.1 || true
     if docker exec ueransim-ue ip link show uesimtun1 &>/dev/null; then
-        echo "  -> Generating N3 GTP-U user-plane ICMP traffic on uesimtun1 (5QI 1)..."
+        echo "  -> Generating N3 GTP-U user-plane ICMP traffic on uesimtun1 (5QI 7)..."
         docker exec ueransim-ue ping -I uesimtun1 -c 3 -W 2 10.45.0.1 || true
     fi
 else
@@ -87,6 +91,10 @@ else
 fi
 
 sleep 2
+
+if [ "${GNB2_WAS_RUNNING}" = true ]; then
+    docker compose -f "${PROJECT_ROOT}/docker-compose.yaml" --profile ueransim start ueransim-gnb2 &>/dev/null
+fi
 
 # 5. Stop capture and verify output
 echo -n "[5/5] Finalizing packet capture... "
