@@ -1,6 +1,6 @@
 # ADR-003: Evaluation of Idle-Mode Mobility in Place of Intra-AMF Handover
 
-* **Status**: Accepted
+* **Status**: Superseded by [ADR-006](0006-connected-mode-handover-with-packetrusher.md) for connected-mode mobility; idle-mode mobility is kept as a complementary procedure
 * **Date**: 2026-11-19
 * **Author**: António Nascimento
 
