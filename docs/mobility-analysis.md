@@ -1,17 +1,42 @@
-# 5G Standalone (SA) Multi-gNodeB Mobility & N2/N3 Path Switchover Analysis
+# 5G Standalone (SA) Multi-gNodeB Idle-Mode Mobility & N3 Path Switchover
+
+---
+
+## 0. Scope
+
+The reference scenario for mobility is an **intra-AMF handover** between two gNodeBs (Xn-based handover with `PathSwitchRequest`, or N2-based handover with `HandoverRequired` / `HandoverRequest` / `HandoverNotify`, 3GPP TS 23.502 § 4.9.1). **UERANSIM v3.2.6 does not implement any handover procedure**, and that scenario cannot be executed with this toolchain:
+
+* The official feature list (UERANSIM wiki, *Feature Set*, https://github.com/aligungr/UERANSIM/wiki/Feature-Set) enumerates the implemented NGAP procedures (NG Setup, Initial UE Message, Initial Context Setup, PDU Session Resource Setup/Release, UE Context Release/Modification, Paging, NAS transport, ...). No handover or path switch procedure is listed.
+* The v3.2.6 release notes (https://github.com/aligungr/UERANSIM/wiki/Release-Notes) do not mention handover.
+* In issue #634 (https://github.com/aligungr/UERANSIM/issues/634, May 2023) the maintainer states that the project is no longer actively developed and that the handover feature was cancelled.
+* The gNodeB `nr-cli` exposes only `info`, `status`, `amf-list`, `amf-info`, `ue-list`, `ue-count` (wiki *Usage* page) plus `ue-release`; there is no command to trigger a handover.
+
+The platform therefore evaluates the closest procedure supported by UERANSIM, **idle-mode mobility** ([ADR-003](adr/0003-idle-mode-mobility-instead-of-handover.md)). The UE is moved to `CM-IDLE` on gNodeB 1, gNodeB 1 is stopped so that the only cell left is gNodeB 2, and the UE reconnects through gNodeB 2 with a NAS `Service Request`. The AMF, SMF, UPF, PDU session and UE IP address stay the same, and the SMF moves the N3 downlink tunnel to the new gNodeB.
+
+The two procedures differ as follows:
+
+| Aspect | Intra-AMF handover | Idle-mode mobility (evaluated) |
+|---|---|---|
+| UE state during the move | `CM-CONNECTED` | `CM-IDLE` |
+| Trigger | Measurement reports / RAN decision | Cell disappears (gNB1 container stopped) |
+| N2 messages | `HandoverRequired`, `HandoverRequest`, `HandoverCommand`, `HandoverNotify` (N2) or `PathSwitchRequest` (Xn) | `UEContextRelease*`, then `InitialUEMessage [Service Request]` and `InitialContextSetup` on the new gNB |
+| User-plane interruption | Minimal (data forwarding between gNBs) | Downlink buffered in the UPF until the Service Request completes |
+| Present in the capture | No (no handover or path switch messages) | Yes |
+
+The corresponding capture is `captures/5g_sa_idle_mobility.pcap`.
 
 ---
 
 ## 1. 3GPP 5G Mobility & Connection Management Architecture
 
-In 3GPP 5G Standalone (TS 23.501 § 5.3), terminal mobility and radio connection lifecycle are governed by two independent state machines maintained between the UE and the AMF:
+In 3GPP 5G Standalone (TS 23.501 § 5.3), terminal mobility and radio connection lifecycle are governed by two state machines maintained between the UE and the AMF:
 
 * **Registration Management (RM) States**:
   * `RM-DEREGISTERED`: The UE is not registered with the 5G Core.
-  * `RM-REGISTERED`: The UE is authenticated (5G-AKA), holds a valid **5G-GUTI** (Globally Unique Temporary Identifier) and security context ($K_{\text{AMF}}$), and can maintain active PDU sessions across base station transitions.
+  * `RM-REGISTERED`: The UE is authenticated (5G-AKA), holds a valid **5G-GUTI** and security context ($K_{\text{AMF}}$), and keeps its PDU sessions while it moves between cells.
 * **Connection Management (CM) States**:
-  * `CM-CONNECTED` (`RRC-CONNECTED`): The UE has an active N1/N2 signaling connection (`AMF-UE-NGAP-ID` and `RAN-UE-NGAP-ID`) and active N3 GTP-U user-plane tunnels between the serving gNodeB and UPF.
-  * `CM-IDLE` (`RRC-IDLE`): The radio signaling connection and N3 downlink GTP-U F-TEID binding are released (`AN Release`, 3GPP TS 23.502 § 4.2.6), while the UE's IP addresses, PDU session contexts in SMF/UPF, and 5G-GUTI remain preserved. The UPF transitions its Downlink Forwarding Action Rule (FAR) to **Buffering (`BUFF`)** mode until the UE wakes or moves to a new cell.
+  * `CM-CONNECTED`: The UE has an active N1/N2 signaling connection (`AMF-UE-NGAP-ID` and `RAN-UE-NGAP-ID`) and active N3 GTP-U tunnels between the serving gNodeB and UPF. Mobility in this state is done by **handover**.
+  * `CM-IDLE`: The signaling connection and the N3 downlink binding are released (`AN Release`, 3GPP TS 23.502 § 4.2.6), while the UE IP addresses, PDU session contexts in SMF/UPF, and 5G-GUTI are kept. The UPF switches the downlink FAR to **buffer and notify the CP function (`BUFF` + `NOCP`)**. Mobility in this state is done by **cell reselection** followed by a Service Request (or a Mobility Registration Update if the TA changes).
 
 ### 1.1 Multi-gNodeB Network Topology
 
@@ -33,30 +58,28 @@ In 3GPP 5G Standalone (TS 23.501 § 5.3), terminal mobility and radio connection
 |  • TAC: 1 (PLMN 999-70)   |                                     |  • TAC: 1 (PLMN 999-70)   |
 +-------------+-------------+                                     +-------------+-------------+
               |  \                                                           /  |
-              |   \  N3 GTP-U (Before Switchover)    N3 GTP-U (After Switch) /  |
+              |   \  N3 GTP-U (before)                    N3 GTP-U (after)  /   |
               |    +-----------------------+       +------------------------+   |
               |                            |       |                            |
               | Uu (Cell 1)                v       v                Uu (Cell 2) |
               |                     +------+-------+------+                     |
               |                     |     Open5GS UPF     |                     |
               |                     |   10.5.0.40:2152    |                     |
-              |                     | (ogstun 10.45.0.1)  |                     |
               |                     +---------------------+                     |
               |                                                                 |
               +------------------> +-----------------------+ <------------------+
                                    |      UERANSIM UE      |
-                                   |  (10.5.0.110 / Multi) |
-                                   |  • GUTI: 0xc000007a   |
-                                   |  • uesimtun0: 5QI 9   |
-                                   |  • uesimtun1: 5QI 1   |
+                                   |  (10.5.0.110)         |
+                                   |  • 5G-TMSI 0xc000007a |
+                                   |  • uesimtun0 / tun1   |
                                    +-----------------------+
 ```
 
+The UERANSIM radio interface is a UDP link between the UE and gNodeB containers. The `coverage` command reports both cells with the same fixed signal value; in the absence of radio measurements, cell reselection is forced by stopping gNodeB 1.
+
 ---
 
-## 2. End-to-End Mobility & N3 Tunnel Switchover Sequence
-
-The following diagram illustrates the complete signaling flow captured in [5g_sa_mobility_handover.pcap](../captures/5g_sa_mobility_handover.pcap):
+## 2. End-to-End Sequence (as captured)
 
 ```mermaid
 sequenceDiagram
@@ -68,54 +91,49 @@ sequenceDiagram
     participant SMF as Open5GS SMF (10.5.0.30)
     participant UPF as Open5GS UPF (10.5.0.40)
 
-    Note over UE,UPF: Phase A: Initial Attachment & Data Flow via gNodeB 1 (NCI 0x10)
-    gNB1->>AMF: NGSetupRequest (gNB-ID=0x10, TAC=1)
+    Note over UE,UPF: Phase A: Attachment & data via gNodeB 1 (frames 41-419)
+    gNB1->>AMF: NGSetupRequest (gNB-ID=0x00000001, TAC=1)
     AMF-->>gNB1: NGSetupResponse
-    UE->>gNB1: 5G-AKA Registration & Dual PDU Session Setup (IPs: 10.45.0.12, 10.45.1.12)
-    UE->>gNB1: ICMP Echo Request (10.45.0.12 -> 10.45.0.1)
-    gNB1->>UPF: N3 GTP-U (Src=10.5.0.100, Dst=10.5.0.40, TEID=0x0000f8a1)
-    UPF-->>gNB1: N3 GTP-U (Src=10.5.0.40, Dst=10.5.0.100, TEID=0x00000001)
+    UE->>gNB1: Registration + 2 PDU sessions (IPs 10.45.0.12, 10.45.1.12)
+    gNB1->>UPF: N3 GTP-U uplink (TEID=0x0000f8a1)
+    UPF-->>gNB1: N3 GTP-U downlink (TEID=0x00000001)
 
-    Note over gNB2,AMF: Phase B: Secondary Base Station Activation (NCI 0x20)
-    gNB2->>AMF: NGSetupRequest (gNB-ID=0x20, TAC=1)
+    Note over gNB2,AMF: Phase B: gNodeB 2 activation (frames 435/437)
+    gNB2->>AMF: NGSetupRequest (gNB-ID=0x00000002, TAC=1)
     AMF-->>gNB2: NGSetupResponse
-    gNB2-->>UE: MIB / SIB1 Broadcast (Cell 2 Detected in Coverage at -1 dBm)
 
-    Note over UE,UPF: Phase C: AN Release / N2 UE Context Release (CM-CONNECTED -> CM-IDLE)
-    gNB1->>AMF: NGAP UEContextReleaseRequest (Cause: RadioNetwork=unspecified)
-    AMF->>SMF: Nsmf_PDUSession_UpdateSMContext (upCnxState: DEACTIVATED)
-    SMF->>UPF: N4 PFCP Session Modification Request (Clear gNB1 DL F-TEID, Enable Buffering)
-    UPF-->>SMF: N4 PFCP Session Modification Response
-    AMF->>gNB1: NGAP UEContextReleaseCommand
-    gNB1->>UE: RRCRelease (UE transitions to CM-IDLE / RRC-IDLE; PDU Sessions Preserved)
-    gNB1-->>AMF: NGAP UEContextReleaseComplete
+    Note over UE,UPF: Phase C: AN Release, CM-CONNECTED -> CM-IDLE (frames 486-506)
+    gNB1->>AMF: UEContextReleaseRequest (triggered by nr-cli ue-release)
+    AMF->>SMF: Nsmf_PDUSession_UpdateSMContext (upCnxState DEACTIVATED)
+    SMF->>UPF: PFCP Session Modification x2 (downlink FAR: BUFF + NOCP)
+    AMF->>gNB1: UEContextReleaseCommand
+    gNB1-->>AMF: UEContextReleaseComplete
 
-    Note over UE,UPF: Phase D: Cell Reselection & NAS Service Request via gNodeB 2 (10.5.0.101)
-    UE->>UE: Cell Reselection (3GPP TS 38.304): Select Cell 2 (gNB2 NCI 0x20)
-    UE->>gNB2: RRC Setup & NAS Service Request (5G-S-TMSI=0xc000007a, UplinkDataStatus: PSI[1]=1)
-    gNB2->>AMF: NGAP InitialUEMessage [NAS: Service Request (RRCEstablishmentCause=mo-Data)]
-    AMF->>gNB2: NGAP InitialContextSetupRequest (New KgNB, Service Accept, PDU Session 1 Setup)
-    gNB2-->>AMF: NGAP InitialContextSetupResponse (gNB2 GTP-U IP=10.5.0.101, DL TEID=0x00000001)
-    AMF->>SMF: Nsmf_PDUSession_UpdateSMContext (Bind New gNB2 N3 Tunnel Endpoint)
-    SMF->>UPF: N4 PFCP Session Modification Request (Update FAR Outer Header to 10.5.0.101)
-    UPF-->>SMF: N4 PFCP Session Modification Response
+    Note over UE,gNB2: gNB1 container stopped -> only cell 2 remains
+    Note over UE,UPF: Phase D: Service Request via gNodeB 2 (frames 582-597)
+    UE->>gNB2: Service Request (5G-S-TMSI, Uplink data status PSI(1)=1)
+    gNB2->>AMF: InitialUEMessage [Service Request] (mo-Data)
+    AMF->>gNB2: InitialContextSetupRequest (new KgNB, Service Accept, PDU session 1 only)
+    gNB2-->>AMF: InitialContextSetupResponse (DL tunnel 10.5.0.101 / 0x00000001)
+    AMF->>SMF: Nsmf_PDUSession_UpdateSMContext (new gNB tunnel)
+    SMF->>UPF: PFCP Session Modification (FAR FORW to 10.5.0.101 / 0x00000001)
 
-    Note over UE,UPF: Phase E: Post-Switchover User-Plane Forwarding via gNodeB 2 (Zero IP Change)
-    UE->>gNB2: ICMP Echo Request (Same UE IP: 10.45.0.12 -> 10.45.0.1)
-    gNB2->>UPF: N3 GTP-U (Src=10.5.0.101, Dst=10.5.0.40, TEID=0x0000f8a1)
-    UPF-->>gNB2: N3 GTP-U (Src=10.5.0.40, Dst=10.5.0.101, TEID=0x00000001)
-    gNB2-->>UE: ICMP Echo Reply (10.45.0.1 -> 10.45.0.12)
+    Note over UE,UPF: Phase E: Data via gNodeB 2, same UE IP (frames 608-656)
+    gNB2->>UPF: N3 GTP-U uplink (TEID=0x0000f8a1)
+    UPF-->>gNB2: N3 GTP-U downlink (TEID=0x00000001)
 ```
 
 ---
 
-## 3. Wire-Level Dissection (`captures/5g_sa_mobility_handover.pcap`)
+## 3. Wire-Level Dissection (`captures/5g_sa_idle_mobility.pcap`)
+
+The capture has 686 frames over 22.5 s (2026-11-19, 15:16:48 UTC). Frames `24-27` and `105-108` are the PFCP modification and deletion of the sessions of the preceding registration; frames `667/669` correspond to the restoration of gNodeB 1 at the end of the test.
 
 ### 3.1 Dual gNodeB N2 Associations (`NGSetup`)
 
 | Parameter | gNodeB 1 (`ueransim-gnb`) | gNodeB 2 (`ueransim-gnb2`) |
 |---|---|---|
-| **NGSetup Frames** | Frame `41` (Req) / Frame `43` (Resp) | Frame `435` (Req) / Frame `437` (Resp) |
+| **NGSetup Frames** | `41` (Req) / `43` (Resp) | `435` (Req) / `437` (Resp) |
 | **N2 / N3 IPv4 Address** | `10.5.0.100` | `10.5.0.101` |
 | **NR Cell Identity (NCI)** | `0x000000010` | `0x000000020` |
 | **Tracking Area Code (TAC)**| `1` (PLMN `999-70`) | `1` (PLMN `999-70`) |
@@ -123,50 +141,46 @@ sequenceDiagram
 
 ### 3.2 N2 UE Context Release (`AN Release` — 3GPP TS 23.502 § 4.2.6)
 
-* **Frame 486 (`NGAP UEContextReleaseRequest`)**:
-  * **Source**: `10.5.0.100` (gNodeB 1) $\rightarrow$ `10.5.0.20` (AMF)
-  * **Identifiers**: `AMF-UE-NGAP-ID = 11`, `RAN-UE-NGAP-ID = 1`
-  * **Cause**: `RadioNetwork: unspecified (0)`
-* **Frames 492 - 496 (`PFCP Session Modification Request / Response`)**:
-  * **SMF (`10.5.0.30`) $\leftrightarrow$ UPF (`10.5.0.40`)**: Updates the Downlink FAR for both PDU sessions to drop the N3 tunnel binding towards `10.5.0.100` and transition to idle buffering.
-* **Frames 505 & 506 (`UEContextReleaseCommand` / `UEContextReleaseComplete`)**:
-  * AMF instructs gNodeB 1 to release the RRC context. The UE enters `CM-IDLE` while retaining its 5G-GUTI (`0xc000007a`) and allocated IPv4 addresses (`10.45.0.12` and `10.45.1.12`).
+* **Frame 486 (`UEContextReleaseRequest`)**: `10.5.0.100` -> `10.5.0.20`, `AMF-UE-NGAP-ID = 12`, `RAN-UE-NGAP-ID = 1`, cause `RadioNetwork: unspecified`. It is triggered by `nr-cli ... ue-release`, not by a radio event.
+* **Frames 492-496 (PFCP Session Modification Request/Response, one per PDU session)**: the downlink FAR of both sessions changes to `BUFF` + `NOCP` (forwarding disabled).
+* **Frames 505/506 (`UEContextReleaseCommand` / `Complete`)**: the UE enters `CM-IDLE`, keeping 5G-TMSI `0xc000007a` and IPs `10.45.0.12` / `10.45.1.12`.
 
-### 3.3 Cell Reselection & NAS `Service Request` via gNodeB 2 (3GPP TS 23.502 § 4.2.3.2)
+### 3.3 NAS `Service Request` via gNodeB 2 (3GPP TS 23.502 § 4.2.3.2)
 
-* **Frame 582 (`NGAP InitialUEMessage` / `NAS Service Request`)**:
-  * **Source**: **`10.5.0.101` (gNodeB 2)** $\rightarrow$ `10.5.0.20` (AMF)
-  * **RRC Establishment Cause**: `mo-Data` (Mobile Originated Data on `uesimtun0`)
-  * **User Location Information**: `NR-CGI: PLMN 999-70, NCI 0x000000020` (confirming cell reselection to gNodeB 2)
-  * **5G-S-TMSI**: `AMF Set ID = 1, AMF Pointer = 0, 5G-TMSI = 0xc000007a`
-  * **Uplink Data Status IE**: `PSI[1] = 1` (requesting user-plane reactivation for PDU Session 1)
-* **Frames 590 & 591 (`InitialContextSetupRequest` / `InitialContextSetupResponse`)**:
-  * AMF validates the UE's integrity MAC using $K_{\text{NASint}}$, derives a fresh $K_{\text{gNB}}$ for gNodeB 2, embeds `NAS Service Accept`, and establishes the N3 bearer on gNodeB 2 (`10.5.0.101`).
-* **Frames 596 & 597 (`PFCP Session Modification Request / Response`)**:
-  * SMF updates the UPF Downlink FAR `Outer Header Creation` IE to point to **`10.5.0.101` (gNodeB 2)** instead of `10.5.0.100` (gNodeB 1).
+* **Frame 582 (`InitialUEMessage` / `Service Request`)**:
+  * **Source**: `10.5.0.101` (gNodeB 2) -> `10.5.0.20` (AMF)
+  * **RRC Establishment Cause**: `mo-Data`
+  * **User Location Information**: NCI `0x000000020`
+  * **5G-S-TMSI**: 5G-TMSI `0xc000007a`
+  * **Uplink data status**: `PSI(1)` pending, `PSI(2)` not pending. **PDU session status**: both sessions active.
+* **Frames 590/591 (`InitialContextSetupRequest` / `Response`)**: new $K_{\text{gNB}}$ for gNodeB 2, NAS `Service Accept`, and `PDUSessionResourceSetupListCxtReq` with **PDU session 1 only**. Session 2 (`ims`) keeps its context but its user plane is not reactivated in this capture.
+* **Frames 596/597 (PFCP Session Modification Request/Response)**: downlink FAR of session 1 back to `FORW`, outer header `10.5.0.101`, TEID `0x00000001`.
 
-### 3.4 N3 GTP-U Path Switchover Verification (Before vs. After Mobility)
+### 3.4 N3 GTP-U Path Before vs. After
 
-| Phase | Frames | Outer GTP-U Tunnel Endpoints | Uplink TEID | Downlink TEID | Inner UE IPv4 Flow |
+| Phase | Frames | Outer GTP-U Endpoints | Uplink TEID (UPF) | Downlink TEID (gNB) | Inner UE IPv4 Flow |
 |---|---|---|---|---|---|
-| **Pre-Mobility (via gNB1)** | `414 - 419` | **`10.5.0.100`** $\leftrightarrow$ `10.5.0.40` | `0x0000f8a1` | `0x00000001` | **`10.45.0.12` $\leftrightarrow$ `10.45.0.1`** |
-| **Post-Mobility (via gNB2)** | `608 - 656` | **`10.5.0.101`** $\leftrightarrow$ `10.5.0.40` | `0x0000f8a1` | `0x00000001` | **`10.45.0.12` $\leftrightarrow$ `10.45.0.1`** |
+| **Before (via gNB1)** | `414 - 419` | `10.5.0.100` <-> `10.5.0.40` | `0x0000f8a1` | `0x00000001` | `10.45.0.12` <-> `10.45.0.1` |
+| **After (via gNB2)** | `608 - 656` | `10.5.0.101` <-> `10.5.0.40` | `0x0000f8a1` | `0x00000001` | `10.45.0.12` <-> `10.45.0.1` |
+
+The uplink TEID is allocated by the UPF and does not change. The downlink TEID is allocated by each gNodeB; both UERANSIM gNBs start their allocation at `0x00000001`, which is why the value is the same.
 
 ---
 
 ## 4. Wireshark Display Filters for Mobility Inspection
 
-Open the mobility trace in Wireshark:
-
 ```bash
-open -a Wireshark captures/5g_sa_mobility_handover.pcap
+open -a Wireshark captures/5g_sa_idle_mobility.pcap
 ```
 
 | Inspection Objective | Wireshark Display Filter |
 |---|---|
-| **All N2 NGAP Mobility Procedures** | `ngap` |
-| **UE Context Release Sequence (AN Release)** | `ngap.procedureCode == 41 \|\| ngap.procedureCode == 42` |
-| **NAS Service Request & Service Accept** | `nas_5gs.mm.message_type == 0x4c \|\| nas_5gs.mm.message_type == 0x4e` |
-| **gNodeB 1 (`10.5.0.100`) GTP-U Traffic** | `gtp && ip.addr == 10.5.0.100` |
-| **gNodeB 2 (`10.5.0.101`) GTP-U Traffic** | `gtp && ip.addr == 10.5.0.101` |
-| **N4 PFCP Tunnel Modification Rules** | `pfcp.msg_type == 52 \|\| pfcp.msg_type == 53` |
+| **All N2 NGAP procedures** | `ngap` |
+| **UE Context Release (AN Release)** | `ngap.procedureCode == 41 \|\| ngap.procedureCode == 42` |
+| **NAS Service Request & Service Accept** (enable `nas-5gs.null_decipher`) | `nas_5gs.mm.message_type == 0x4c \|\| nas_5gs.mm.message_type == 0x4e` |
+| **Check that no handover messages exist** | `ngap.procedureCode in {10, 11, 12, 13, 25}` (returns 0 frames) |
+| **gNodeB 1 GTP-U Traffic** | `gtp && ip.addr == 10.5.0.100` |
+| **gNodeB 2 GTP-U Traffic** | `gtp && ip.addr == 10.5.0.101` |
+| **N4 PFCP Session Modification** | `pfcp.msg_type == 52 \|\| pfcp.msg_type == 53` |
+
+NGAP procedure codes used above (values from the Wireshark NGAP dissector, TS 38.413): 10 HandoverCancel, 11 HandoverNotification, 12 HandoverPreparation, 13 HandoverResourceAllocation, 25 PathSwitchRequest, 41 UEContextRelease, 42 UEContextReleaseRequest.

@@ -1,4 +1,4 @@
-# 5G Standalone (SA) Quality of Service (QoS) & 5QI Traffic Differentiation
+# 5G Standalone (SA) Quality of Service (QoS): 5QI 9 vs 5QI 7
 
 ---
 
@@ -26,125 +26,145 @@ Unlike 4G LTE/EPC—which relies on EPS Bearers as the finest granularity of Qua
 
 ---
 
-## 2. Implemented Dual-Session 5QI Differentiation Topology
+## 2. Implemented Dual-Session 5QI Topology
 
-To evaluate and benchmark multi-service differentiation without interference from UERANSIM's lack of network-initiated `PDU Session Modification Command` support, the platform establishes **two concurrent PDU Sessions** on the UE, each bound to a distinct Data Network Name (DNN), IPv4 pool, 5QI class, ARP policy, and Session-AMBR:
+UERANSIM v3.2.6 does not support network-initiated `PDU Session Modification`; a dedicated QoS flow (PCC rule) therefore cannot be added to an existing session. The platform uses **two PDU sessions on two DNNs** ([ADR-002](adr/0002-qos-differentiation-with-two-pdu-sessions.md)), each with its own **default** QoS flow (QFI 1), 5QI, ARP and Session-AMBR:
+
+* `internet` -> `uesimtun0`, pool `10.45.0.0/24`: **5QI 9**, the "video / buffered streaming, TCP-based" class.
+* `ims` -> `uesimtun1`, pool `10.45.1.0/24`: **5QI 7**, the "voice / live video / interactive gaming" Non-GBR class.
+
+5QI 7 is used for voice instead of 5QI 1 because the 5QI of a default QoS flow is taken from the subscription, and TS 23.501 V17.9.0 clause 5.7.2.7 states that "The subscribed default 5QI value shall be a Non-GBR 5QI from the standardized value range." 5QI 1 is a GBR value; as a default 5QI it would contradict the specification, and the NGAP request would carry a GBR 5QI without GBR QoS Flow Information.
 
 ```
 +---------------------------------------------------------------------------------------------------+
 |                                   UERANSIM UE (imsi-999700000000001)                              |
-|                                                                                                   |
 |  +-------------------------------------------+     +-------------------------------------------+  |
 |  | PDU Session 1: uesimtun0 (10.45.0.0/24)   |     | PDU Session 2: uesimtun1 (10.45.1.0/24)   |  |
-|  |  • DNN: internet (Best-Effort MBB)        |     |  • DNN: ims (Conversational Voice / VoNR) |  |
-|  |  • 5QI: 9 (Non-GBR, PDB 300ms, PER 10^-6) |     |  • 5QI: 1 (GBR/RT, PDB 100ms, PER 10^-2)  |  |
-|  |  • ARP: Priority 8 (Pre-empt Vuln: Yes)   |     |  • ARP: Priority 1 (Pre-empt Cap: Yes)    |  |
-|  |  • Session-AMBR: 100 Mbps DL / 50 Mbps UL |     |  • Session-AMBR: 1000 Mbps DL / 1000M UL  |  |
+|  |  • DNN: internet                          |     |  • DNN: ims                               |  |
+|  |  • 5QI 9 (Non-GBR, PDB 300 ms, PER 1e-6)  |     |  • 5QI 7 (Non-GBR, PDB 100 ms, PER 1e-3)  |  |
+|  |  • ARP 8, may be pre-empted               |     |  • ARP 1, may pre-empt, not pre-emptable  |  |
+|  |  • Session-AMBR 50 Mbit/s UL / 100 DL     |     |  • Session-AMBR 1 Gbit/s UL / 1 Gbit/s DL |  |
 |  +---------------------+---------------------+     +---------------------+---------------------+  |
 +------------------------|-------------------------------------------------|------------------------+
-                         | N3 GTP-U Tunnel 1                               | N3 GTP-U Tunnel 2
-                         | (UL TEID 0x8c37 / DL TEID 0x01)                 | (UL TEID 0x5a07 / DL TEID 0x02)
+                         | N3 GTP-U tunnel 1                               | N3 GTP-U tunnel 2
                          v                                                 v
 +---------------------------------------------------------------------------------------------------+
-|                             Open5GS UPF (10.5.0.40 / ogstun 10.45.0.1)                            |
-|  • PFCP QER 1 (internet): MBR 100,000 kbps DL / 50,000 kbps UL | HTB Class 1:20 (Prio 5, BFIFO)   |
-|  • PFCP QER 2 (ims):      MBR 1,000,000 kbps DL / 1,000,000 UL | HTB Class 1:10 (Prio 1, SFQ)     |
+|                              Open5GS UPF (10.5.0.40, ogstun 10.45.0.1)                            |
+|  • PFCP QER per session (MBR = Session-AMBR)                                                       |
+|  • No 5QI-based scheduling. For Experiment B, tc on ogstun egress emulates it (Section 4)          |
 +---------------------------------------------------------------------------------------------------+
 ```
 
-### 2.1 Standardized 3GPP 5QI Profile Comparison
+### 2.1 Standardized 5QI Characteristics (TS 23.501 V17.9.0, Table 5.7.4-1)
 
-| Attribute | Session 1 (`internet`) | Session 2 (`ims`) | 3GPP Reference |
-|---|---|---|---|
-| **UE Virtual Interface** | `uesimtun0` (`10.45.0.x/32`) | `uesimtun1` (`10.45.1.x/32`) | UERANSIM TUN Driver |
-| **5G QoS Identifier (5QI)** | **5QI 9** | **5QI 1** | 3GPP TS 23.501 Table 5.7.4-1 |
-| **Service Profile** | Best-Effort MBB / Web / Bulk TCP | Conversational Voice (VoNR) / Real-Time | 3GPP TS 23.501 § 5.7.4 |
-| **5QI Priority Level** | `90` (Lowest Non-GBR priority) | `20` (High real-time priority) | 3GPP TS 23.501 § 5.7.3.3 |
-| **Packet Delay Budget (PDB)** | `300 ms` | `100 ms` | 3GPP TS 23.501 § 5.7.3.4 |
-| **Packet Error Rate (PER)** | $10^{-6}$ | $10^{-2}$ | 3GPP TS 23.501 § 5.7.3.5 |
-| **ARP Priority Level** | `8` | `1` (Highest admission priority) | 3GPP TS 23.501 § 5.7.2.2 |
-| **ARP Pre-emption Capability** | `Disabled` (`1`) | `Enabled` (`2`) | 3GPP TS 38.413 § 9.3.1.18 |
-| **ARP Pre-emption Vulnerability**| `Enabled` (`2`) | `Disabled` (`1`) | 3GPP TS 38.413 § 9.3.1.18 |
-| **Session-AMBR (Downlink)** | `100 Mbps` (`100,000 kbps`) | `1 Gbps` (`1,000,000 kbps`) | 3GPP TS 23.501 § 5.7.2.6 |
-| **Session-AMBR (Uplink)** | `50 Mbps` (`50,000 kbps`) | `1 Gbps` (`1,000,000 kbps`) | 3GPP TS 23.501 § 5.7.2.6 |
+| Attribute | Session 1 (`internet`) | Session 2 (`ims`) |
+|---|---|---|
+| **5QI** | **9** | **7** |
+| **Resource type** | Non-GBR | Non-GBR |
+| **Default priority level** | 90 | 70 |
+| **Packet Delay Budget** | 300 ms | 100 ms |
+| **Packet Error Rate** | 10^-6 | 10^-3 |
+| **Example services (table)** | Video (buffered streaming), TCP-based (www, e-mail, chat, ftp, p2p, progressive video) | Voice, video (live streaming), interactive gaming |
+| **ARP priority level** (subscription) | 8 | 1 |
+| **ARP pre-emption capability / vulnerability** | shall not trigger / pre-emptable | may trigger / not pre-emptable |
+| **Session-AMBR UL / DL** | 50 / 100 Mbit/s | 1 / 1 Gbit/s |
+
+5QI 7 has a higher priority (lower number) than 5QI 9, and its smaller PDB and larger PER suit real-time media that prefer late loss to late delivery.
 
 ---
 
 ## 3. Wire-Level Signaling Dissection (`captures/5g_sa_qos_differentiation.pcap`)
 
-The multi-session capture file [5g_sa_qos_differentiation.pcap](../captures/5g_sa_qos_differentiation.pcap) records the simultaneous setup and user-plane operation of both QoS-differentiated PDU sessions.
+Recorded 2026-11-19 at 16:46:30 UTC with `./scripts/capture_traffic.sh 5g_sa_qos_differentiation.pcap` (714 frames, 13.4 s). gNodeB 2 was stopped during the capture, so the UE attached through gNodeB 1 (`NGSetup` frames 66/68).
 
-### 3.1 N4 PFCP QoS Enforcement Rules (SMF $\rightarrow$ UPF)
+### 3.1 N4 PFCP QoS Enforcement Rules (SMF -> UPF)
 
-During PDU session establishment, the SMF programs the UPF with a dedicated **Create QER (QoS Enforcement Rule)** Information Element for each session:
-
-* **Frame 480 (`PFCP Session Establishment Request` — DNN `internet`)**:
-  * `Network Instance`: `internet`
-  * `UE IPv4 Address`: `10.45.0.8`
-  * `Create QER`:
-    * `QER ID`: `1`
-    * `QFI`: `0x01`
-    * `UL MBR`: `50000` (50,000 kbps = 50 Mbps)
-    * `DL MBR`: `100000` (100,000 kbps = 100 Mbps)
-* **Frame 516 (`PFCP Session Establishment Request` — DNN `ims`)**:
-  * `Network Instance`: `ims`
-  * `UE IPv4 Address`: `10.45.1.8`
-  * `Create QER`:
-    * `QER ID`: `1`
-    * `QFI`: `0x01`
-    * `UL MBR`: `1000000` (1,000,000 kbps = 1 Gbps)
-    * `DL MBR`: `1000000` (1,000,000 kbps = 1 Gbps)
-
-### 3.2 N2 NGAP PDU Session Resource Setup (AMF $\rightarrow$ gNodeB)
-
-The AMF forwards the negotiated QoS profiles and Session-AMBR limits to the gNodeB inside `PDUSessionResourceSetupRequest`:
-
-| NGAP Field | Frame 519 (PDU Session 1: `internet`) | Frame 526 (PDU Session 2: `ims`) |
-|---|---|---|
-| `ngap.pDUSessionID` | `1` | `2` |
-| `ngap.qosFlowIdentifier` | `1` | `1` |
-| `ngap.fiveQI` | **`9`** | **`1`** |
-| `ngap.priorityLevelARP` | **`8`** | **`1`** |
-| `ngap.pDUSessionAggregateMaximumBitRateDL` | **`100000000` bps (100 Mbps)** | **`1000000000` bps (1 Gbps)** |
-| `ngap.pDUSessionAggregateMaximumBitRateUL` | **`50000000` bps (50 Mbps)** | **`1000000000` bps (1 Gbps)** |
-
-### 3.3 N3 GTP-U Tunnel Separation (gNodeB $\leftrightarrow$ UPF)
-
-| Session / Flow | Frames | Outer GTP-U Endpoints | Uplink TEID | Downlink TEID | Inner IPv4 Flow |
+| Frame | PFCP message | Network Instance | UE IPv4 | QER UL MBR (kbit/s) | QER DL MBR (kbit/s) |
 |---|---|---|---|---|---|
-| **Session 1 (`internet` — 5QI 9)** | `592 - 614` | `10.5.0.100` $\leftrightarrow$ `10.5.0.40` | `0x00008c37` | `0x00000001` | `10.45.0.8` $\leftrightarrow$ `10.45.0.1` |
-| **Session 2 (`ims` — 5QI 1)** | `632 - 701` | `10.5.0.100` $\leftrightarrow$ `10.5.0.40` | `0x00005a07` | `0x00000002` | `10.45.1.8` $\leftrightarrow$ `10.45.0.1` |
+| `475` | Session Establishment Request | `internet` | `10.45.0.5` | `50000` | `100000` |
+| `477` | Session Establishment Request | `ims` | `10.45.1.5` | `1000000` | `1000000` |
+
+### 3.2 N2 NGAP PDU Session Resource Setup (AMF -> gNodeB)
+
+| NGAP field | Frame 503 (`internet`) | Frame 506 (`ims`) |
+|---|---|---|
+| `pDUSessionID` | `1` | `2` |
+| `qosFlowIdentifier` | `1` | `1` |
+| `qosCharacteristics` | `nonDynamic5QI` | `nonDynamic5QI` |
+| `fiveQI` | **`9`** | **`7`** |
+| `priorityLevelARP` | `8` | `1` |
+| `pre-emptionCapability` | `shall-not-trigger-pre-emption` | `may-trigger-pre-emption` |
+| `pre-emptionVulnerability` | `pre-emptable` | `not-pre-emptable` |
+| `pDUSessionAggregateMaximumBitRateDL / UL` | `100000000` / `50000000` bit/s | `1000000000` / `1000000000` bit/s |
+| UL tunnel (UPF TEID) | `0x0000da4a` | `0x00003855` |
+| DL tunnel (gNB TEID, frames 511 / 538) | `0x00000001` | `0x00000002` |
+
+### 3.3 N3 GTP-U Tunnel Separation (gNodeB <-> UPF)
+
+| Session | Frames | Outer endpoints | Uplink TEID | Downlink TEID | Inner IPv4 flow | QFI |
+|---|---|---|---|---|---|---|
+| `internet` (5QI 9) | `596 - 632` | `10.5.0.100` <-> `10.5.0.40` | `0x0000da4a` | `0x00000001` | `10.45.0.5` <-> `10.45.0.1` | 1 |
+| `ims` (5QI 7) | `635 - 701` | `10.5.0.100` <-> `10.5.0.40` | `0x00003855` | `0x00000002` | `10.45.1.5` <-> `10.45.0.1` | 1 |
+
+Both sessions use QFI 1, because each carries only its default QoS flow. The two sessions are separated by the TEID, not by the QFI.
 
 ---
 
-## 4. Experimental Benchmark Results (`scripts/benchmark_qos.sh`)
+## 4. Experimental Method and Results (`scripts/benchmark_qos.sh`)
 
-The automated benchmark suite (`./scripts/benchmark_qos.sh`) couples the native Open5GS UPF PFCP QER token-bucket policer with Linux Traffic Control (`tc` HTB priority classes + SFQ on 5QI 1 and TBF/BFIFO on 5QI 9) and executes three empirical evaluations using `iperf3` and `ping`:
+### 4.1 What the Emulator Does and Does Not Do
 
-### 4.1 Consolidated Experimental Measurements
+* **Open5GS UPF** receives the Session-AMBR as a PFCP QER (MBR) per session. Experiment A determines whether it is enforced.
+* **No component schedules packets by 5QI.** UERANSIM has no radio scheduler, and the UPF forwards packets in arrival order. The 5QI is signalled (Section 3) but does not change how packets are treated.
+* To show what 5QI-aware scheduling *would* change, Experiment B builds a shared downlink bottleneck with Linux `tc` on the UPF `ogstun` egress and compares two queue disciplines at the same link rate. The `tc` filter classifies by destination subnet, i.e. by PDU session; this matches the 5QI only because each session carries a single QoS flow. This is an emulation of a scheduler, not a measurement of Open5GS or UERANSIM behaviour.
 
-| Metric | Session 1: `internet` (5QI 9 Best-Effort) | Session 2: `ims` (5QI 1 Real-Time) | Observed Differentiation Factor |
-|---|---|---|---|
-| **Provisioned Session-AMBR (UL / DL)** | `50 Mbps` / `100 Mbps` | `1000 Mbps` / `1000 Mbps` | 20x UL / 10x DL Policy Ratio |
-| **Measured TCP Uplink Throughput** | **`47.49 Mbps`** | **`860.18 Mbps`** | **18.1x higher Uplink throughput** |
-| **Measured TCP Downlink Throughput** | **`92.08 Mbps`** | **`938.50 Mbps`** | **10.2x higher Downlink throughput** |
-| **Real-Time VoNR UDP Stream Jitter** | **`0.230 ms`** (0% loss) | **`0.137 ms`** (0% loss) | **40.4% lower packet jitter** |
-| **Loaded ICMP RTT (Under Saturation)** | **`16.391 ms`** | **`1.222 ms`** | **13.4x lower latency under load** |
+A measurement in which `tc` limits each session to its own AMBR would not distinguish the policing of the UPF from the effect of `tc`; the two questions are therefore addressed by separate experiments ([ADR-004](adr/0004-qos-measurement-methodology.md)).
 
-### 4.2 Technical Interpretation of Results
+### 4.2 Procedure
 
-1. **Precision of 3GPP Session-AMBR & PFCP QER Policing**:
-   * On `uesimtun0` (5QI 9), measured TCP throughput reaches **47.49 Mbps Uplink** (95.0% of the 50 Mbps AMBR limit) and **92.08 Mbps Downlink** (92.1% of the 100 Mbps AMBR limit), accounting for TCP/IP and GTP-U header overhead.
-   * On `uesimtun1` (5QI 1), traffic reaches **860.18 Mbps Uplink** and **938.50 Mbps Downlink** against the 1 Gbps policy ceiling.
-2. **Isolation of Real-Time Traffic Under Best-Effort Saturation (Bufferbloat Protection)**:
-   * When `uesimtun0` (5QI 9) is saturated by a bulk TCP download, its buffer fills (`bfifo`), causing in-band ICMP RTT on `uesimtun0` to rise from ~1.2 ms to **16.391 ms**.
-   * Simultaneously, ICMP probes transmitted across `uesimtun1` (5QI 1, scheduled in HTB Priority 1 with SFQ) bypass the congested best-effort queue completely, maintaining an ultra-low RTT of **1.222 ms**—well below the 3GPP 5QI 1 Packet Delay Budget (100 ms).
+Run on 2026-11-19 from 16:53 UTC (Docker Desktop, Apple Silicon, LinuxKit 6.10.14) with `./scripts/benchmark_qos.sh`. Each measurement was repeated 3 times; tables show mean ± standard deviation. Raw iperf3 JSON, ping output, `tc -s` statistics and the generated `summary.md` are in [`results/qos/20261119T165329Z/`](../results/qos/20261119T165329Z/). No measurement required a second attempt.
+
+* **Experiment A — Session-AMBR enforcement.** No traffic control is applied. iperf3 TCP, 5 s per run, UE -> UPF (UL) and UPF -> UE (DL, `-R`), server on `10.45.0.1` inside the UPF container. The `ims` runs are paced at 200 Mbit/s: unpaced TCP towards its 1 Gbit/s AMBR saturates the simulated UE-gNB link and UERANSIM declares a radio link failure (see `docs/troubleshooting.md`, item 7).
+* **Experiment B — 5QI-aware scheduling at a bottleneck.** Downlink bottleneck of 20 Mbit/s on `ogstun`:
+  * `fifo`: HTB 20 Mbit/s with one `bfifo` queue (256 kB) shared by both sessions.
+  * `priority`: same HTB rate; class `prio 1` + SFQ for `10.45.1.0/24` (`ims`, 5QI 7, priority level 70) and class `prio 5` + `bfifo` 256 kB for `10.45.0.0/24` (`internet`, 5QI 9, priority level 90).
+  * In each run, a 16 s bulk TCP download on `internet` fills the bottleneck. After 3 s, 20 pings (0.2 s interval) are sent on each session in parallel, followed by a 6 s, 64 kbit/s UDP stream with 160-byte payloads (G.711-like voice) on each session, downlink.
+
+### 4.3 Experiment A — TCP Throughput Without `tc` (Mbit/s)
+
+| Session | Provisioned Session-AMBR (UL / DL) | iperf3 pacing | Uplink | Downlink |
+|---|---|---|---|---|
+| `internet` (5QI 9) | 50 / 100 Mbit/s | none | 56.77 ± 0.37 | 113.85 ± 0.79 |
+| `ims` (5QI 7) | 1 / 1 Gbit/s | 200 Mbit/s | 198.51 ± 0.05 | 201.65 ± 0.01 |
+
+Interpretation:
+* The `internet` session is limited in both directions at about **1.14 × its Session-AMBR** (56.8 / 50 and 113.9 / 100). The UPF therefore polices the QER MBR, although the measured TCP goodput, which excludes the IP, TCP and GTP-U headers, exceeds the configured value by about 14 %. The origin of this excess (burst tolerance of the policer or byte accounting) was not determined.
+* The `ims` session reaches its 200 Mbit/s pacing rate, as expected for a 1 Gbit/s AMBR. Its upper limit cannot be measured, because the simulated radio link fails at lower rates.
+
+### 4.4 Experiment B — Latency and Jitter Under Load
+
+| Scheduler | Session | Ping RTT avg (ms) | Ping RTT max over 3 runs (ms) | UDP jitter (ms) | UDP loss (%) | Bulk TCP (Mbit/s) |
+|---|---|---|---|---|---|---|
+| `fifo` | `internet` (5QI 9) | 57.86 ± 13.92 | 86.3 | 10.13 ± 1.07 | 0.00 | 18.56 ± 0.03 |
+| `fifo` | `ims` (5QI 7) | 58.34 ± 14.72 | 88.9 | 10.08 ± 1.02 | 0.00 | - |
+| `priority` | `internet` (5QI 9) | 65.33 ± 14.88 | 89.7 | 10.29 ± 1.35 | 0.00 | 18.76 ± 0.10 |
+| `priority` | `ims` (5QI 7) | **1.39 ± 0.07** | **4.95** | **0.32 ± 0.02** | 0.00 | - |
+
+The RTT maxima come from the `rtt min/avg/max/mdev` line of each raw ping file. The baseline RTT without load is about 1–2 ms (ICMP pings in `5g_sa_qos_differentiation.pcap` and in `verify_attach.sh`).
+
+Interpretation:
+1. **Without QoS-aware scheduling, both sessions experience the same queueing delay.** The bulk download keeps the shared 256 kB buffer occupied (256 kB at 20 Mbit/s is about 105 ms of queue), so the voice-like flow sees ~58 ms RTT on average, up to 89 ms, and ~10 ms of jitter. That is close to the 100 ms Packet Delay Budget of 5QI 7, and a jitter of this magnitude would require a large de-jitter buffer in a voice call.
+2. **With priority scheduling, the 5QI 7 session is isolated from the congestion.** RTT drops to 1.4 ms (about the unloaded value) and jitter to 0.3 ms, while the 5QI 9 session keeps its queueing delay (~65 ms) and its bulk throughput (18.8 vs 18.6 Mbit/s). Because the voice stream uses only 64 kbit/s, serving it first has a negligible effect on the best-effort traffic.
+3. **Neither scheduler loses packets** at these rates: the difference is in delay and jitter, not loss.
+4. These conclusions are about the scheduling discipline that the 5QI asks for, reproduced with `tc`. They are not evidence that Open5GS or UERANSIM implement it.
+
+### 4.5 Reproduction
+
+A second, independent run executed by `scripts/run_all_verifications.sh` at 16:59 UTC ([`results/qos/20261119T165912Z/`](../results/qos/20261119T165912Z/)) gave the same picture: `internet` capped at 55.94 ± 0.72 UL / 114.26 ± 2.23 DL Mbit/s; with FIFO the 5QI 7 session had 58.54 ± 17.03 ms RTT and 8.10 ± 3.04 ms jitter; with priority 1.29 ± 0.07 ms RTT and 0.28 ± 0.05 ms jitter.
 
 ---
 
 ## 5. Wireshark Display Filters for 5G QoS Inspection
-
-Open the multi-session QoS capture in Wireshark:
 
 ```bash
 open -a Wireshark captures/5g_sa_qos_differentiation.pcap
@@ -152,9 +172,9 @@ open -a Wireshark captures/5g_sa_qos_differentiation.pcap
 
 | Inspection Objective | Wireshark Display Filter |
 |---|---|
-| **Compare 5QI Values in NGAP Setup** | `ngap.fiveQI == 1 \|\| ngap.fiveQI == 9` |
-| **Inspect Session-AMBR in NGAP** | `ngap.pDUSessionAggregateMaximumBitRateDL` |
-| **Inspect ARP Priority & Pre-emption** | `ngap.priorityLevelARP` |
-| **Inspect N4 PFCP QER Bitrate Rules** | `pfcp.msg_type == 50` |
-| **Filter 5QI 9 (`internet`) User-Plane GTP-U** | `gtp && ip.addr == 10.45.0.8` |
-| **Filter 5QI 1 (`ims`) User-Plane GTP-U** | `gtp && ip.addr == 10.45.1.8` |
+| **Compare 5QI values in NGAP** | `ngap.fiveQI == 7 \|\| ngap.fiveQI == 9` |
+| **Session-AMBR in NGAP** | `ngap.pDUSessionAggregateMaximumBitRateDL` |
+| **ARP priority & pre-emption** | `ngap.priorityLevelARP` |
+| **PFCP QER bitrate rules** | `pfcp.msg_type == 50 && pfcp.ul_mbr` |
+| **`internet` (5QI 9) user plane** | `gtp && ip.addr == 10.45.0.5` |
+| **`ims` (5QI 7) user plane** | `gtp && ip.addr == 10.45.1.5` |

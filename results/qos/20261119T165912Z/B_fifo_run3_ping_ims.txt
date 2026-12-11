@@ -1,0 +1,25 @@
+PING 10.45.0.1 (10.45.0.1) from 10.45.1.8 uesimtun1: 56(84) bytes of data.
+64 bytes from 10.45.0.1: icmp_seq=1 ttl=64 time=46.9 ms
+64 bytes from 10.45.0.1: icmp_seq=2 ttl=64 time=44.9 ms
+64 bytes from 10.45.0.1: icmp_seq=3 ttl=64 time=60.1 ms
+64 bytes from 10.45.0.1: icmp_seq=4 ttl=64 time=48.2 ms
+64 bytes from 10.45.0.1: icmp_seq=5 ttl=64 time=43.6 ms
+64 bytes from 10.45.0.1: icmp_seq=6 ttl=64 time=50.8 ms
+64 bytes from 10.45.0.1: icmp_seq=7 ttl=64 time=61.3 ms
+64 bytes from 10.45.0.1: icmp_seq=8 ttl=64 time=58.2 ms
+64 bytes from 10.45.0.1: icmp_seq=9 ttl=64 time=50.9 ms
+64 bytes from 10.45.0.1: icmp_seq=10 ttl=64 time=45.7 ms
+64 bytes from 10.45.0.1: icmp_seq=11 ttl=64 time=51.8 ms
+64 bytes from 10.45.0.1: icmp_seq=12 ttl=64 time=62.9 ms
+64 bytes from 10.45.0.1: icmp_seq=13 ttl=64 time=52.3 ms
+64 bytes from 10.45.0.1: icmp_seq=14 ttl=64 time=65.7 ms
+64 bytes from 10.45.0.1: icmp_seq=15 ttl=64 time=46.1 ms
+64 bytes from 10.45.0.1: icmp_seq=16 ttl=64 time=43.9 ms
+64 bytes from 10.45.0.1: icmp_seq=17 ttl=64 time=44.4 ms
+64 bytes from 10.45.0.1: icmp_seq=18 ttl=64 time=39.5 ms
+64 bytes from 10.45.0.1: icmp_seq=19 ttl=64 time=52.5 ms
+64 bytes from 10.45.0.1: icmp_seq=20 ttl=64 time=45.3 ms
+
+--- 10.45.0.1 ping statistics ---
+20 packets transmitted, 20 received, 0% packet loss, time 3830ms
+rtt min/avg/max/mdev = 39.512/50.750/65.666/7.173 ms
