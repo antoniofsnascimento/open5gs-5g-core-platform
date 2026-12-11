@@ -1,6 +1,6 @@
-# 5G Standalone (SA) Emulation Platform (Open5GS + UERANSIM)
+# 5G Standalone (SA) Emulation Platform (Open5GS + UERANSIM + PacketRusher)
 
-This repository contains a containerised emulation of a 3GPP Release 16/17 **5G Standalone (SA)** network. The Open5GS core network functions and the UERANSIM gNodeBs and user equipment (UE) run as containers on a single Docker bridge network, so the complete system can be deployed on one workstation without radio hardware. The platform is used to study registration and PDU session establishment, NAS/NGAP signalling, QoS differentiation by 5QI, mobility between gNodeBs and the 5G-AKA security procedures, with packet captures and measurement records as experimental evidence.
+This repository contains a containerised emulation of a 3GPP Release 16/17 **5G Standalone (SA)** network. The Open5GS core network functions and the UERANSIM gNodeBs and user equipment (UE) run as containers on a single Docker bridge network, with PacketRusher as a second RAN emulator for connected-mode handover, so the complete system can be deployed on one workstation without radio hardware. The platform is used to study registration and PDU session establishment, NAS/NGAP signalling, QoS differentiation by 5QI, mobility between gNodeBs (Xn and N2 handover, idle-mode mobility) and the 5G-AKA security procedures, with packet captures and measurement records as experimental evidence.
 
 ---
 
@@ -11,8 +11,12 @@ This repository contains a containerised emulation of a 3GPP Release 16/17 **5G 
 │                              Docker Bridge Network (5g_sa_net - 10.5.0.0/16)           │
 │                                                                                        │
 │   ┌──────────────┐          N2 (NGAP / SCTP 38412)          ┌──────────────────────┐   │
-│   │ ueransim-gnb │ ───────────────────────────────────────► │     open5gs-amf      │   │
-│   │ (10.5.0.100) │                                          │     (10.5.0.20)      │   │
+│   │ packetrusher │ ───────────────────────────────────────► │     open5gs-amf      │   │
+│   │ gNB A / gNB B│                                          │     (10.5.0.20)      │   │
+│   │ (10.5.0.120/ │                                          │                      │   │
+│   │  10.5.0.121) │                                          │                      │   │
+│   │ ueransim-gnb │ ───────────────────────────────────────► │                      │   │
+│   │ (10.5.0.100) │                                          │                      │   │
 │   │ ueransim-gnb2│                                          └──────────┬───────────┘   │
 │   │ (10.5.0.101) │                                                     │ HTTP/2 (SBI)  │
 │   └──────┬───────┘                                                     ▼               │
@@ -37,7 +41,8 @@ The N3 arrow is logical: GTP-U is carried between the gNodeB and the UPF, while 
 | Component | Version | Role |
 |---|---|---|
 | Open5GS (`gradiant/open5gs:2.7.0`) | 2.7.0 | 5G Core: NRF, UDR, UDM, AUSF, PCF, BSF, AMF, SMF, UPF |
-| UERANSIM (`gradiant/ueransim:3.2.6`) | 3.2.6 | Two gNodeBs and one UE |
+| UERANSIM (`gradiant/ueransim:3.2.6`) | 3.2.6 | Two gNodeBs and one UE (registration, QoS, idle-mode mobility, security) |
+| PacketRusher (`ghcr.io/hewlettpackard/packetrusher:v2.0.0`) | 2.0.0 | Two gNodeBs and one UE in one process, for Xn and N2 handover (compose profile `handover`) |
 | MongoDB | 6.0 | Subscriber database |
 | Open5GS WebUI | 2.7.0 | Subscriber management |
 | Wireshark / `tshark` | 4.6 | Protocol dissection (NGAP, NAS-5GS, PFCP, GTP-U, HTTP/2) |
@@ -54,7 +59,7 @@ The platform covers five functional areas. Each area is supported by a configura
 | Deployment and registration | Core deployment, subscriber provisioning, gNodeB association, initial registration with 5G-AKA, two PDU sessions | `validate_environment.sh`, `provision_subscriber.sh`, `verify_attach.sh` | [architecture.md](docs/architecture.md) |
 | Signalling analysis | Capture of registration and PDU session establishment; dissection of NGAP, NAS-5GS, PFCP, GTP-U and SBI; annotated capture | `capture_traffic.sh`, `annotate_capture.sh`, `analyze_signaling.sh` | [signaling-analysis.md](docs/signaling-analysis.md) |
 | Quality of Service | Two sessions with 5QI 9 and 5QI 7; Session-AMBR enforcement; latency and jitter at a shared bottleneck | `benchmark_qos.sh`, `summarize_qos.py` | [qos-analysis.md](docs/qos-analysis.md) |
-| Mobility | Two gNodeBs; idle-mode mobility with UE Context Release and Service Request | `verify_mobility.sh` | [mobility-analysis.md](docs/mobility-analysis.md) |
+| Mobility | Two gNodeBs; Xn and N2 intra-AMF handover under traffic; idle-mode mobility with UE Context Release and Service Request | `verify_handover.sh`, `verify_mobility.sh` | [mobility-analysis.md](docs/mobility-analysis.md) |
 | Security | 5G-AKA key hierarchy, NAS security context, identity privacy, transport protection | `audit_security.sh` | [security-audit.md](docs/security-audit.md) |
 
 The consolidated results are presented in [docs/evaluation-report.md](docs/evaluation-report.md), and operational problems with their resolution in [docs/troubleshooting.md](docs/troubleshooting.md).
@@ -69,15 +74,17 @@ open5gs-5g-core-platform/
 ├── docker-compose.yaml            # Orchestration of the core, RAN and UE containers
 ├── config/
 │   ├── open5gs/                   # NF configuration (amf, smf, upf, nrf, ausf, udm, udr, pcf, bsf)
-│   └── ueransim/
-│       ├── open5gs-gnb.yaml       # gNodeB 1 (10.5.0.100, NCI 0x000000010)
-│       ├── open5gs-gnb2.yaml      # gNodeB 2 (10.5.0.101, NCI 0x000000020)
-│       └── open5gs-ue.yaml        # UE (two gNodeBs in the search list, two DNNs)
+│   ├── ueransim/
+│   │   ├── open5gs-gnb.yaml       # gNodeB 1 (10.5.0.100, NCI 0x000000010)
+│   │   ├── open5gs-gnb2.yaml      # gNodeB 2 (10.5.0.101, NCI 0x000000020)
+│   │   └── open5gs-ue.yaml        # UE (two gNodeBs in the search list, two DNNs)
+│   └── packetrusher/
+│       └── packetrusher.yaml      # gNodeB A/B (10.5.0.120/121) and handover UE
 ├── docs/
 │   ├── architecture.md            # Architecture and technical specification
 │   ├── signaling-analysis.md      # Registration and PDU session signalling
 │   ├── qos-analysis.md            # QoS model, method and results
-│   ├── mobility-analysis.md       # Mobility between gNodeBs
+│   ├── mobility-analysis.md       # Xn/N2 handover and idle-mode mobility
 │   ├── security-audit.md          # 5G-AKA and security assessment
 │   ├── evaluation-report.md       # Consolidated evaluation
 │   ├── troubleshooting.md         # Operational problems and resolution
@@ -88,7 +95,9 @@ open5gs-5g-core-platform/
     ├── 5g_sa_registration.pcap             # Registration and PDU session establishment
     ├── 5g_sa_registration_annotated.pcapng # Same trace with frame comments
     ├── 5g_sa_qos_differentiation.pcap      # Two sessions with 5QI 9 and 5QI 7
-    └── 5g_sa_idle_mobility.pcap            # Idle-mode mobility from gNodeB 1 to gNodeB 2
+    ├── 5g_sa_idle_mobility.pcap            # Idle-mode mobility from gNodeB 1 to gNodeB 2
+    ├── 5g_sa_handover.pcap                 # Xn and N2 handover between gNodeB A and B
+    └── 5g_sa_handover_annotated.pcapng     # Same trace with frame comments
 ```
 
 ---
@@ -151,7 +160,7 @@ The UE state can be inspected with `docker exec ueransim-ue nr-cli imsi-99970000
 
 ```bash
 ./scripts/capture_traffic.sh [output_name.pcap]   # records the bridge during a full registration
-./scripts/annotate_capture.sh                     # writes the annotated pcapng
+./scripts/annotate_capture.sh [registration|handover]  # writes the annotated pcapng
 ./scripts/analyze_signaling.sh [capture.pcap]     # tshark summary and procedure checklist
 ```
 
@@ -177,10 +186,24 @@ The procedure performs two experiments, three repetitions each, and stores the r
 ### 5.3 Mobility
 
 ```bash
-./scripts/verify_mobility.sh [--capture 5g_sa_idle_mobility.pcap]
+./scripts/verify_handover.sh [--capture 5g_sa_handover.pcap]      # connected mode: Xn and N2 handover
+./scripts/verify_mobility.sh [--capture 5g_sa_idle_mobility.pcap] # idle mode: Service Request via gNodeB 2
 ```
 
-UERANSIM 3.2.6 does not implement handover procedures. The procedure therefore evaluates idle-mode mobility: the UE is released to CM-IDLE on gNodeB 1, gNodeB 1 is removed, and the UE resumes service through gNodeB 2 with a NAS Service Request, after which the SMF moves the N3 downlink tunnel to gNodeB 2.
+UERANSIM 3.2.6 implements no handover procedure, so the handover runs on PacketRusher, which simulates gNodeB A (`000101`, 10.5.0.120), gNodeB B (`000102`, 10.5.0.121) and one UE against the same core ([ADR-006](docs/adr/0006-connected-mode-handover-with-packetrusher.md)). The UE registers through gNodeB A, moves to gNodeB B with an Xn handover (NGAP `PathSwitchRequest`) and back with an N2 handover (`HandoverRequired` ... `HandoverNotify`), while ICMP probes run through its PDU session every 0.1 s.
+
+Reference output:
+```text
+5G SA Phase 6 - Connected-Mode Intra-AMF Handover (Xn and N2) Verification
+[1/6] Checking that the core is ready (AMF healthy, SMF-UPF PFCP association)... PASS
+[2/6] Provisioning subscriber imsi-999700000000002... PASS
+[3/6] Starting gNodeB 000101 and 000102, registering the UE through 000101... PASS (2 gNBs after NG Setup, UE IP 10.45.0.12, serving gNB 000101)
+[4/6] Verifying user-plane traffic through gNodeB 000101... PASS (0% loss to 10.45.0.1, RTT 0.667 ms)
+[5/6] Xn handover 000101 -> 000102 (PathSwitchRequest) under traffic... PASS (serving gNB 000102, UE IP 10.45.0.12 unchanged, 80/80 probes answered, 0 lost)
+[6/6] N2 handover 000102 -> 000101 (HandoverRequired/Notify) under traffic... PASS (serving gNB 000101, UE IP 10.45.0.12 unchanged, 80/80 probes answered, 0 lost)
+```
+
+The idle-mode procedure keeps the UERANSIM UE: it is released to CM-IDLE on gNodeB 1, gNodeB 1 is removed, and the UE resumes service through gNodeB 2 with a NAS Service Request, after which the SMF moves the N3 downlink tunnel to gNodeB 2.
 
 ### 5.4 Security
 
@@ -196,7 +219,7 @@ The procedure recomputes the Milenage functions and the TS 33.501 key derivation
 ./scripts/run_all_verifications.sh
 ```
 
-Reference execution (2026-11-19):
+Reference execution (2026-12-11):
 ```text
 Consolidated 5G Standalone Platform Evaluation Scorecard
 EVALUATION STAGE                                                     STATUS
@@ -208,8 +231,9 @@ Stage 4: Radio Attachment & User-Plane Connectivity Verification (Phase 3) PASS
 Stage 5: 3GPP Control & User-Plane Protocol Dissection (Phase 4)     PASS
 Stage 6: QoS & 5QI Traffic Differentiation Benchmark (Phase 5)       PASS
 Stage 7: 5G-AKA Cryptographic Hierarchy & NAS Security Audit (Phase 7) PASS
+Stage 8: Connected-Mode Xn & N2 Intra-AMF Handover (Phase 6)         PASS
 
-All 7/7 end-to-end 5G Standalone verification stages passed in 205s.
+All 8/8 end-to-end 5G Standalone verification stages passed in 236s.
 ```
 
 ---
@@ -221,14 +245,15 @@ All 7/7 end-to-end 5G Standalone verification stages passed in 205s.
 | Registration | Initial registration with 5G-AKA, Security Mode (128-5G-IA2, 5G-EA0) and two PDU sessions; user-plane RTT of about 1–2 ms | `5g_sa_registration.pcap`, `verify_attach.sh` |
 | Session-AMBR | Session `internet` limited to 56.77 ± 0.37 Mbit/s UL and 113.85 ± 0.79 Mbit/s DL for an AMBR of 50/100 Mbit/s | `results/qos/20261119T165329Z/` |
 | Scheduling at a bottleneck | 5QI 7 session: RTT 58.34 ± 14.72 ms and jitter 10.08 ± 1.02 ms with FIFO; 1.39 ± 0.07 ms and 0.32 ± 0.02 ms with priority scheduling | `results/qos/20261119T165329Z/` |
-| Mobility | Service Request through gNodeB 2, N3 downlink tunnel moved to `10.5.0.101`, UE addresses preserved | `5g_sa_idle_mobility.pcap` |
+| Handover | Xn (`PathSwitchRequest`) and N2 (`HandoverRequired` ... `HandoverNotify`) handovers with the UE IP preserved and 80/80 probes answered in each; SMF moves the N3 downlink with one PFCP modification | `5g_sa_handover.pcap`, `verify_handover.sh` |
+| Idle-mode mobility | Service Request through gNodeB 2, N3 downlink tunnel moved to `10.5.0.101`, UE addresses preserved | `5g_sa_idle_mobility.pcap` |
 | Security | 8/8 recomputed values equal to the captured ones; capabilities replayed without modification; unknown SUCI rejected (HTTP 404); null-scheme SUCI, null NAS ciphering and SBI without TLS identified | `audit_security.sh`, [security-audit.md](docs/security-audit.md) |
 
 ---
 
 ## 7. Limitations
 
-* **Handover.** UERANSIM 3.2.6 implements no Xn or N2 handover procedure, so connected-mode mobility cannot be evaluated with this toolchain.
+* **Handover.** UERANSIM 3.2.6 implements no handover, so it runs on PacketRusher with a single UE and PDU session. It is triggered by command (no radio measurements), and the Xn messages between the two simulated gNodeBs are not on the wire.
 * **5QI-based scheduling.** Neither UERANSIM nor the Open5GS UPF schedules packets according to the 5QI. The scheduling effect is reproduced with Linux `tc` on the UPF downlink and is reported as an emulation.
 * **Dedicated QoS flows.** UERANSIM does not process network-initiated PDU Session Modification, so QoS differentiation is obtained with two PDU sessions, each with its default QoS flow.
 * **Radio link.** The UE–gNodeB link is simulated over UDP, without radio measurements; throughput close to 1 Gbit/s saturates it and causes a radio link failure in the UE.
@@ -247,6 +272,7 @@ Each work package was developed on a dedicated branch (`feature/phase-<N>-<topic
 
 * Open5GS documentation: <https://open5gs.org/open5gs/docs/>
 * UERANSIM documentation (wiki: Feature Set, Usage, Release Notes): <https://github.com/aligungr/UERANSIM/wiki>
+* PacketRusher documentation (README and wiki: Configuration, Usage): <https://github.com/HewlettPackard/PacketRusher>
 * 3GPP TS 23.501 V17.9.0 (ETSI TS 123 501), *System architecture for the 5G System (5GS)*.
 * 3GPP TS 23.502, *Procedures for the 5G System (5GS)*.
 * 3GPP TS 24.501, *Non-Access-Stratum (NAS) protocol for 5G System (5GS)*.

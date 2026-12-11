@@ -25,6 +25,8 @@ The platform implements a **5G Standalone (SA) network, 3GPP deployment Option 2
      |         +-------------+-+------+-+
      +-------> | gNodeB 1 | gNodeB 2    |   NG-RAN (UERANSIM)
                +------------------------+
+               | gNodeB A | gNodeB B    |   NG-RAN + UE for handover (PacketRusher)
+               +------------------------+
 ```
 
 ---
@@ -47,13 +49,14 @@ The WebUI and MongoDB are support components and are not 3GPP network functions.
 
 ---
 
-## 3. NG-RAN and User Equipment (UERANSIM)
+## 3. NG-RAN and User Equipment (UERANSIM and PacketRusher)
 
 | Element | Configuration | Function |
 |---|---|---|
 | **gNodeB 1** (`ueransim-gnb`) | `10.5.0.100`, NCI `0x000000010`, gNB ID `0x00000001` (32 bits), TAC 1 | NGAP association with the AMF and GTP-U endpoint towards the UPF |
 | **gNodeB 2** (`ueransim-gnb2`) | `10.5.0.101`, NCI `0x000000020`, gNB ID `0x00000002` (32 bits), TAC 1 | Second cell of the same tracking area, used for mobility tests |
 | **UE** (`ueransim-ue`) | SUPI `imsi-999700000000001`, IMEISV `4370816125816151`, search list `10.5.0.100`, `10.5.0.101` | Registration, 5G-AKA, two PDU sessions on the TUN interfaces `uesimtun0` and `uesimtun1` |
+| **gNodeB A / gNodeB B and UE** (`packetrusher`) | gNB IDs `000101` / `000102` (24 bits), `10.5.0.120` / `10.5.0.121`, TAC 1; SUPI `imsi-999700000000002`, DNN `internet` | Xn and N2 handover between the two gNodeBs (compose profile `handover`, [ADR-006](adr/0006-connected-mode-handover-with-packetrusher.md)) |
 
 | PDU session | DNN | Address pool | UE interface | 5QI | ARP | Session-AMBR (UL / DL) |
 |---|---|---|---|---|---|---|
@@ -99,6 +102,7 @@ All containers are attached to the bridge `5g_sa_net` (`10.5.0.0/16`, gateway `1
 | `ueransim-gnb` | `10.5.0.100` | NGAP client, GTP-U 2152/udp | — |
 | `ueransim-gnb2` | `10.5.0.101` | NGAP client, GTP-U 2152/udp | — |
 | `ueransim-ue` | `10.5.0.110` | simulated radio link | — |
+| `packetrusher` | `10.5.0.120`, `10.5.0.121` | NGAP client, GTP-U 2152/udp (two gNodeBs) | — |
 
 ---
 
@@ -118,4 +122,5 @@ The values in brackets refer to the reference capture `captures/5g_sa_registrati
 
 * Open5GS documentation: <https://open5gs.org/open5gs/docs/>
 * UERANSIM documentation: <https://github.com/aligungr/UERANSIM/wiki>
+* PacketRusher documentation: <https://github.com/HewlettPackard/PacketRusher>
 * 3GPP TS 23.501 (system architecture), TS 23.502 (procedures), TS 24.501 (NAS), TS 29.244 (PFCP), TS 29.281 (GTP-U), TS 29.521 (BSF), TS 33.501 (security), TS 38.413 (NGAP).
