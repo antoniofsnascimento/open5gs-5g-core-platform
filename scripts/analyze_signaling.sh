@@ -25,18 +25,17 @@ fi
 PCAP_DIR="$(cd "$(dirname "${PCAP_FILE}")" && pwd)"
 PCAP_NAME="$(basename "${PCAP_FILE}")"
 
-echo -e "${BLUE}======================================================================${NC}"
-echo -e "${BLUE}  5G Standalone (SA) Protocol & Signaling Flow Analysis (Phase 4)${NC}"
-echo -e "${BLUE}======================================================================${NC}"
+echo -e "${BLUE}5G Standalone (SA) Protocol & Signaling Flow Analysis (Phase 4)${NC}"
 echo -e "Analyzed Capture: ${CYAN}${PCAP_FILE}${NC} ($(ls -lh "${PCAP_FILE}" | awk '{print $5}'))"
 echo ""
 
-# Helper function to run tshark inside netshoot
+# The AMF negotiates 5G-EA0, so NAS after the Security Mode Command is plain text
+# behind a "ciphered" security header; null_decipher lets tshark decode it.
 run_tshark() {
     docker run --rm \
         -v "${PCAP_DIR}:/captures:ro" \
         nicolaka/netshoot \
-        tshark -r "/captures/${PCAP_NAME}" "$@"
+        tshark -o nas-5gs.null_decipher:TRUE -r "/captures/${PCAP_NAME}" "$@"
 }
 
 # 1. Protocol Hierarchy
@@ -91,16 +90,23 @@ echo ""
 
 # 5. Verification Checklist
 echo -e "${CYAN}[5/5] 3GPP Signaling & Data Plane Conformance Checklist${NC}"
+MISSING_COUNT=0
 check_presence() {
     local label="$1"
     local filter="$2"
     echo -n "  - ${label}... "
-    local count
-    count=$(run_tshark -Y "${filter}" -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')
-    if [ "${count}" -gt 0 ]; then
-        echo -e "${GREEN}FOUND (${count} frames)${NC}"
+    local frames
+    frames=$(run_tshark -Y "${filter}" -T fields -e frame.number 2>/dev/null | paste -sd ',' - || true)
+    if [ -n "${frames}" ]; then
+        local frame_count
+        frame_count=$(echo "${frames}" | tr ',' '\n' | wc -l | tr -d ' ')
+        if [ "${frame_count}" -gt 8 ]; then
+            frames="$(echo "${frames}" | cut -d',' -f1-8),... (${frame_count} frames)"
+        fi
+        echo -e "${GREEN}FOUND${NC} (frames ${frames})"
     else
         echo -e "${RED}MISSING${NC}"
+        MISSING_COUNT=$((MISSING_COUNT + 1))
     fi
 }
 
@@ -108,7 +114,10 @@ check_presence "N2 NGAP: NG Setup (Request/Response)" "ngap.procedureCode == 21"
 check_presence "N2 NGAP: Initial UE Message (Registration Request)" "ngap.procedureCode == 15"
 check_presence "N1 NAS: 5G-AKA Authentication Request / Response" "nas_5gs.mm.message_type == 0x56 || nas_5gs.mm.message_type == 0x57"
 check_presence "N1 NAS: Security Mode Command" "nas_5gs.mm.message_type == 0x5d"
-check_presence "N2 NGAP: Initial Context Setup (KgNB, Registration Accept)" "ngap.procedureCode == 14"
+check_presence "N2 NGAP: Initial Context Setup (KgNB)" "ngap.procedureCode == 14"
+check_presence "N1 NAS: Registration Accept" "nas_5gs.mm.message_type == 0x42"
+check_presence "N1 NAS: PDU Session Establishment Request" "nas_5gs.sm.message_type == 0xc1"
+check_presence "N1 NAS: PDU Session Establishment Accept" "nas_5gs.sm.message_type == 0xc2"
 check_presence "N2 NGAP: PDU Session Resource Setup" "ngap.procedureCode == 29"
 check_presence "N4 PFCP: Session Establishment (SMF <-> UPF)" "pfcp.msg_type == 50 || pfcp.msg_type == 51"
 check_presence "N4 PFCP: Session Modification (gNodeB F-TEID binding)" "pfcp.msg_type == 52 || pfcp.msg_type == 53"
@@ -116,4 +125,9 @@ check_presence "N3 GTP-U: Encapsulated User-Plane Traffic (ICMP)" "gtp && icmp"
 check_presence "SBI HTTP/2: Core Microservice Transactions" "http2"
 
 echo ""
-echo -e "${GREEN}Protocol dissection and verification completed successfully.${NC}"
+if [ "${MISSING_COUNT}" -eq 0 ]; then
+    echo -e "${GREEN}All 13 procedures were found in the capture.${NC}"
+else
+    echo -e "${RED}${MISSING_COUNT} procedure(s) missing from the capture.${NC}"
+    exit 1
+fi

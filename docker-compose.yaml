@@ -27,8 +27,9 @@ services:
     image: mongo:6.0
     container_name: mongodb
     restart: unless-stopped
+    # Host access only from localhost: MongoDB runs without authentication
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
     networks:
@@ -145,6 +146,15 @@ services:
     depends_on:
       - open5gs-nrf
       - open5gs-ausf
+    # Healthy once the AMF is registered in the NRF (and therefore subscribed to NF status
+    # notifications). The SMF waits for it: an SMF registered before that subscription is never
+    # notified to the AMF, which then finds no SMF and tries the NSSF, absent from this core.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf --http2-prior-knowledge 'http://10.5.0.10:7777/nnrf-nfm/v1/nf-instances?nf-type=AMF' | grep -q 'nf-instances/'"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
 
   # SMF - Session Management & UPF Control (N4/PFCP)
   open5gs-smf:
@@ -158,8 +168,12 @@ services:
       5g_sa_net:
         ipv4_address: 10.5.0.30
     depends_on:
-      - open5gs-nrf
-      - open5gs-pcf
+      open5gs-nrf:
+        condition: service_started
+      open5gs-pcf:
+        condition: service_started
+      open5gs-amf:
+        condition: service_healthy
 
   # UPF - User Data Forwarding (N3/GTP-U)
   open5gs-upf:
@@ -188,8 +202,9 @@ services:
     environment:
       - DB_URI=mongodb://10.5.0.2:27017/open5gs
       - NODE_ENV=development
+    # Development mode seeds the default admin account, so keep it off the LAN
     ports:
-      - "9999:9999"
+      - "127.0.0.1:9999:9999"
     networks:
       5g_sa_net:
         ipv4_address: 10.5.0.90
@@ -219,7 +234,7 @@ services:
       - open5gs-amf
       - open5gs-upf
 
-  # UERANSIM gNodeB 2 (Secondary Base Station - Cell 2 for Mobility/Handover)
+  # UERANSIM gNodeB 2 (Secondary Base Station - Cell 2 for idle-mode mobility tests)
   ueransim-gnb2:
     image: gradiant/ueransim:3.2.6
     container_name: ueransim-gnb2

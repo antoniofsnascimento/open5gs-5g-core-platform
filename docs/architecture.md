@@ -1,116 +1,121 @@
-# 5G Standalone (SA) Architecture and Technical Specification
+# Architecture and Technical Specification
 
 ---
 
-## 1. High-Level Architecture Topology
+## 1. Overview
 
-This platform implements a complete **5G Standalone (SA, 3GPP Option 2)** network. Unlike 5G Non-Standalone (NSA) architectures that rely on an LTE Evolved Packet Core (EPC) and an eNodeB master anchor, 5G SA operates exclusively with a native 5G Core (5GC) and Next-Generation Radio Access Network (NG-RAN).
+The platform implements a **5G Standalone (SA) network, 3GPP deployment Option 2**: a 5G Core (5GC) with a Service-Based Architecture (SBA) and an NG-RAN, without an LTE anchor. In contrast with Non-Standalone (NSA, Option 3x) deployments, where the gNodeB acts as a secondary node of an eNodeB connected to the EPC, every control-plane procedure is handled by 5GC network functions (NFs). The motivation for this choice is recorded in [ADR-001](adr/0001-5g-sa-core-architecture-docker-containerization.md).
 
 ```
-                      +-------------------------------------------------------+
-                      |                   Service-Based Interface (SBI)       |
-                      |            Namf / Nsmf / Nnrf / Nausf / Nudm / Npcf   |
-                      +-------+-----------+---------+---------+--------+------+
-                              |           |         |         |        |
-                           +--+--+     +--+--+   +--+--+   +--+--+  +--+--+
-                           | AMF |     | SMF |   | NRF |   | AUSF|  | PCF |
-                           +--+--+     +--+--+   +-----+   +-----+  +-----+
-                              |           |                   |
-                        N2    |        N4 | PFCP              |
-                     (NGAP)   |           |                   |
-                              |        +--+--+             +--+--+
-   +----+     N1 (NAS)        |        | UPF |             | UDM |
-   | UE | <-------------------+        +--+--+             +--+--+
-   +----+                                 |                   |
-      ^                                N3 | GTP-U             |
-      |   Uu                              |                +--+--+
-      +--------> +--------+ <-------------+                | UDR |
-                 |  gNB   |                                +--+--+
-                 +--------+                                   |
-                  (NG-RAN)                                 +--+------+
-                                                           | MongoDB |
-                                                           +---------+
+                 +--------------------------------------------------------------------------+
+                 |                     Service-Based Interfaces (HTTP/2, TCP 7777)          |
+                 |   Nnrf    Namf    Nsmf    Nausf    Nudm    Nudr    Npcf    Nbsf           |
+                 +----+-------+-------+-------+--------+-------+-------+-------+--------------+
+                      |       |       |       |        |       |       |       |
+                   +--+--+ +--+--+ +--+--+ +--+--+  +--+--+ +--+--+ +--+--+ +--+--+
+                   | NRF | | AMF | | SMF | |AUSF |  | UDM | | UDR | | PCF | | BSF |
+                   +-----+ +--+--+ +--+--+ +-----+  +-----+ +--+--+ +--+--+ +-----+
+                              |       | N4 (PFCP)                  |       |
+                   N1 (NAS)   |       |                          +-+-------+-+
+   +----+ <-------------------+    +--+--+                       |  MongoDB  |
+   | UE |                     |    | UPF |                       +-----------+
+   +-+--+                N2   |    +--+--+
+     |                 (NGAP) |       | N3 (GTP-U)
+     | Uu (simulated)         |       |
+     |         +-------------+-+------+-+
+     +-------> | gNodeB 1 | gNodeB 2    |   NG-RAN (UERANSIM)
+               +------------------------+
 ```
 
 ---
 
-## 2. 3GPP Network Functions (5GC)
+## 2. 5G Core Network Functions
 
-| Function | Name | Role & 3GPP Specification | Interface / Protocols |
+| NF | Name | Role in the platform | Interfaces |
 |---|---|---|---|
-| **AMF** | Access and Mobility Management Function | Core entry point for all control plane signaling. Handles UE registration, reachability, connection management, and terminates NAS ciphering/integrity. | **N1** (NAS), **N2** (NGAP over SCTP 38412), **Namf** (HTTP/2 SBI) |
-| **SMF** | Session Management Function | Manages PDU session state, IP address allocation, and controls UPF data forwarding policies. | **N4** (PFCP over UDP 8805), **Nsmf** (HTTP/2 SBI) |
-| **UPF** | User Plane Function | High-throughput data-plane forwarding. Encapsulates/decapsulates GTP-U packets and routes traffic to external Data Networks (DN). | **N3** (GTP-U over UDP 2152), **N4** (PFCP), **N6** (IP to DN) |
-| **NRF** | Network Repository Function | Service broker providing registration, status monitoring, and discovery for all SBA microservices. | **Nnrf** (HTTP/2 SBI on port 7777) |
-| **UDM** | Unified Data Management | Generates 5G-AKA authentication vectors, manages subscriber profiles and session authorization. | **Nudm** (HTTP/2 SBI) |
-| **UDR** | Unified Data Repository | Persistence layer adapter interfacing with the database backend (MongoDB) for subscriber data storage. | **Nudr** (HTTP/2 SBI), MongoDB wire protocol |
-| **AUSF** | Authentication Server Function | Validates 5G-AKA Milenage authentication tokens from the UE and authenticates the subscriber to the core. | **Nausf** (HTTP/2 SBI) |
-| **PCF** | Policy Control Function | Enforces Quality of Service (QoS) rules, 5QI parameters, and network slice traffic policies. | **Npcf** (HTTP/2 SBI) |
-| **BSF** | Binding Support Function | Binds PDU session IDs and IP addresses to the serving PCF instance (3GPP TS 29.521). | **Nbsf** (HTTP/2 SBI on port 7777) |
+| **AMF** | Access and Mobility Management Function | Terminates N2 (NGAP) and N1 (NAS); performs registration, connection and mobility management; acts as SEAF in 5G-AKA; applies NAS integrity protection and ciphering. | N1, N2 (SCTP 38412), Namf |
+| **SMF** | Session Management Function | Manages PDU sessions, allocates UE IPv4 addresses per DNN, selects and controls the UPF. | N4 (PFCP, UDP 8805), Nsmf |
+| **UPF** | User Plane Function | Encapsulates and decapsulates GTP-U, applies the packet detection, forwarding and QoS enforcement rules received over N4, and terminates the UE traffic on the TUN interface `ogstun`. | N3 (GTP-U, UDP 2152), N4, N6 |
+| **NRF** | Network Repository Function | Registration and discovery of NF instances. | Nnrf |
+| **AUSF** | Authentication Server Function | Home-network authentication in 5G-AKA: computes HXRES\*, verifies RES\*, derives K<sub>SEAF</sub>. | Nausf |
+| **UDM** | Unified Data Management | Generates authentication vectors (Milenage) and provides subscription data; de-conceals the SUCI when a non-null protection scheme is used. | Nudm |
+| **UDR** | Unified Data Repository | Access to subscription data stored in MongoDB. | Nudr |
+| **PCF** | Policy Control Function | Provides session management policies (5QI, ARP, Session-AMBR) to the SMF from the subscription data. | Npcf |
+| **BSF** | Binding Support Function | Stores the binding between a PDU session and the PCF serving it (TS 29.521); required by the Open5GS 2.7.0 PCF. | Nbsf |
+
+The WebUI and MongoDB are support components and are not 3GPP network functions.
 
 ---
 
-## 3. Emulated Radio Access Network (UERANSIM)
+## 3. NG-RAN and User Equipment (UERANSIM)
 
-* **Primary gNodeB (`ueransim-gnb`)**:
-  * Emulates the primary 5G NR base station (`10.5.0.100`, NCI `0x000000010`, TAC `1`).
-  * Connects to **AMF** over SCTP (`10.5.0.20:38412`) for control-plane signaling (NGAP) and to **UPF** over GTP-U (`10.5.0.40:2152`) for user-plane data forwarding.
-* **Secondary gNodeB (`ueransim-gnb2`)**:
-  * Emulates a second 5G NR base station (`10.5.0.101`, NCI `0x000000020`, TAC `1`) enabling multi-cell coverage, idle-mode cell reselection, and N2/N3 path switchover.
-* **User Equipment (`ueransim-ue`)**:
-  * Emulates a 5G mobile terminal with a virtual USIM card.
-  * Configured with test SUPI (`imsi-999700000000001`), Milenage root key ($K$), and Operator Code ($OP_c$).
-  * Establishes two concurrent QoS-differentiated virtual TUN interfaces:
-    * `uesimtun0` (`10.45.0.0/24`): DNN `internet` (**5QI 9** Best-Effort MBB, ARP Priority 8, Session-AMBR `100 Mbps DL / 50 Mbps UL`).
-    * `uesimtun1` (`10.45.1.0/24`): DNN `ims` (**5QI 1** Real-Time Conversational Voice, ARP Priority 1, Session-AMBR `1 Gbps DL / 1 Gbps UL`).
+| Element | Configuration | Function |
+|---|---|---|
+| **gNodeB 1** (`ueransim-gnb`) | `10.5.0.100`, NCI `0x000000010`, gNB ID `0x00000001` (32 bits), TAC 1 | NGAP association with the AMF and GTP-U endpoint towards the UPF |
+| **gNodeB 2** (`ueransim-gnb2`) | `10.5.0.101`, NCI `0x000000020`, gNB ID `0x00000002` (32 bits), TAC 1 | Second cell of the same tracking area, used for mobility tests |
+| **UE** (`ueransim-ue`) | SUPI `imsi-999700000000001`, IMEISV `4370816125816151`, search list `10.5.0.100`, `10.5.0.101` | Registration, 5G-AKA, two PDU sessions on the TUN interfaces `uesimtun0` and `uesimtun1` |
 
----
+| PDU session | DNN | Address pool | UE interface | 5QI | ARP | Session-AMBR (UL / DL) |
+|---|---|---|---|---|---|---|
+| 1 | `internet` | `10.45.0.0/24` | `uesimtun0` | 9 (Non-GBR) | 8 | 50 / 100 Mbit/s |
+| 2 | `ims` | `10.45.1.0/24` | `uesimtun1` | 7 (Non-GBR) | 1 | 1 / 1 Gbit/s |
 
-## 4. Deterministic IP Addressing Scheme
-
-| Container | Hostname / Service | Subnet IP | Exposed Ports | Purpose |
-|---|---|---|---|---|
-| `mongodb` | `mongodb` | `10.5.0.2` | `27017/tcp` | Subscriber Database |
-| `open5gs-nrf` | `nrf` | `10.5.0.10` | `7777/tcp` | SBI Service Discovery |
-| `open5gs-amf` | `amf` | `10.5.0.20` | `38412/sctp` | N2 (NGAP) & N1 (NAS) |
-| `open5gs-smf` | `smf` | `10.5.0.30` | `8805/udp` | N4 (PFCP) Controller |
-| `open5gs-upf` | `upf` | `10.5.0.40` | `2152/udp` | N3 (GTP-U) Data Plane |
-| `open5gs-ausf` | `ausf` | `10.5.0.50` | `7777/tcp` | 5G-AKA Authentication |
-| `open5gs-udm` | `udm` | `10.5.0.60` | `7777/tcp` | Subscriber Management |
-| `open5gs-udr` | `udr` | `10.5.0.70` | `7777/tcp` | Data Repository Adapter |
-| `open5gs-pcf` | `pcf` | `10.5.0.80` | `7777/tcp` | Policy and 5QI QoS Rules |
-| `open5gs-bsf` | `bsf` | `10.5.0.85` | `7777/tcp` | Binding Support Function (BSF) |
-| `open5gs-webui`| `webui` | `10.5.0.90` | `9999/tcp` | Operator Web Portal |
-| `ueransim-gnb` | `gnb` | `10.5.0.100` | — | Primary 5G Base Station (NCI `0x10`) |
-| `ueransim-gnb2`| `gnb2` | `10.5.0.101` | — | Secondary 5G Base Station (NCI `0x20`) |
-| `ueransim-ue` | `ue` | `10.5.0.110` | — | Emulated User Equipment (Dual-Session) |
+Both 5QIs are Non-GBR because each value is the default 5QI of its session, and TS 23.501 clause 5.7.2.7 requires the subscribed default 5QI to be Non-GBR. The rationale for two sessions is given in [ADR-002](adr/0002-qos-differentiation-with-two-pdu-sessions.md).
 
 ---
 
-## 5. Control Plane Interaction Flow
+## 4. Network and Protocol Parameters
 
-1. **Initial RRC & NGAP Setup**:
-   * `ueransim-gnb` establishes an SCTP association with `open5gs-amf` on port `38412`.
-   * An `NGSetupRequest` is sent by the gNodeB and answered with `NGSetupResponse` by the AMF.
-2. **UE Registration & 5G-AKA Authentication**:
-   * `ueransim-ue` initiates NAS `Registration Request` via the gNodeB over the N1/N2 interface.
-   * `open5gs-amf` requests authentication vectors from `open5gs-ausf` via HTTP/2 SBI.
-   * `open5gs-ausf` delegates Milenage vector generation to `open5gs-udm` (which fetches subscription keys from MongoDB via `open5gs-udr`).
-   * An `Authentication Request` is delivered to the UE, verified using root key $K$ and $OP_c$, and answered with `Authentication Response`.
-   * Once validated, `Security Mode Command` negotiates ciphering (NEA) and integrity (NIA) algorithms.
-3. **PDU Session Establishment**:
-   * The UE requests a PDU session (`PDU Session Establishment Request`) for DNN `internet` on S-NSSAI SST `1`.
-   * `open5gs-amf` contacts `open5gs-smf` to allocate an IP address (`10.45.0.2`).
-   * `open5gs-smf` configures packet forwarding on `open5gs-upf` via N4 (PFCP).
-   * A GTP-U tunnel is established between `open5gs-upf` (port `2152`) and `ueransim-gnb`.
-   * The UE creates the virtual tunnel interface `uesimtun0` to forward user-plane IP traffic to the Data Network.
+| Parameter | Value | Configuration file |
+|---|---|---|
+| PLMN | MCC 999, MNC 70 (test network) | all |
+| GUAMI | PLMN 999-70, AMF Region ID 2, AMF Set ID 1 | `amf.yaml` |
+| TAI | PLMN 999-70, TAC 1 | `amf.yaml`, gNodeB files |
+| S-NSSAI | SST 1, no SD | `amf.yaml`, `smf.yaml`, UE file |
+| NAS integrity order | NIA2, NIA1, NIA0 | `amf.yaml` |
+| NAS ciphering order | NEA0, NEA1, NEA2 | `amf.yaml` ([ADR-005](adr/0005-laboratory-security-configuration.md)) |
+| SUCI protection scheme | Null scheme (no home network public key in the UE) | `open5gs-ue.yaml` ([ADR-005](adr/0005-laboratory-security-configuration.md)) |
+| SBI transport | HTTP/2 without TLS (h2c), TCP 7777 | all NF files |
 
 ---
 
-## 6. Technical References & Specifications
+## 5. Addressing Plan
 
-* **Open5GS Core Documentation**: https://open5gs.org/open5gs/docs/
-* **Nick vs Networking 5G Guide**: https://nickvsnetworking.com/my-first-5g-core-open5gs-and-ueransim/
-* **Rahasak 5G Lab Architecture**: https://medium.com/rahasak/5g-core-network-setup-with-open5gs-and-ueransim-cd0e77025fd7
-* **3GPP Standards**: TS 23.501, TS 38.413, TS 24.501, TS 33.501, TS 29.244.
+All containers are attached to the bridge `5g_sa_net` (`10.5.0.0/16`, gateway `10.5.0.1`) with static addresses, so captures and scripts can identify each entity by its IP address.
 
+| Container | Address | Service ports | Published on the host |
+|---|---|---|---|
+| `mongodb` | `10.5.0.2` | 27017/tcp | `127.0.0.1:27017` |
+| `open5gs-nrf` | `10.5.0.10` | 7777/tcp | — |
+| `open5gs-amf` | `10.5.0.20` | 7777/tcp, 38412/sctp | `38412/sctp` |
+| `open5gs-smf` | `10.5.0.30` | 7777/tcp, 8805/udp | — |
+| `open5gs-upf` | `10.5.0.40` | 8805/udp, 2152/udp | `2152/udp` |
+| `open5gs-ausf` | `10.5.0.50` | 7777/tcp | — |
+| `open5gs-udm` | `10.5.0.60` | 7777/tcp | — |
+| `open5gs-udr` | `10.5.0.70` | 7777/tcp | — |
+| `open5gs-pcf` | `10.5.0.80` | 7777/tcp | — |
+| `open5gs-bsf` | `10.5.0.85` | 7777/tcp | — |
+| `open5gs-webui` | `10.5.0.90` | 9999/tcp | `127.0.0.1:9999` |
+| `ueransim-gnb` | `10.5.0.100` | NGAP client, GTP-U 2152/udp | — |
+| `ueransim-gnb2` | `10.5.0.101` | NGAP client, GTP-U 2152/udp | — |
+| `ueransim-ue` | `10.5.0.110` | simulated radio link | — |
+
+---
+
+## 6. Principal Procedures
+
+The values in brackets refer to the reference capture `captures/5g_sa_registration.pcap`; the message sequence is analysed in [signaling-analysis.md](signaling-analysis.md).
+
+1. **NG Setup.** The gNodeB establishes an SCTP association with the AMF on port 38412 and exchanges `NGSetupRequest` / `NGSetupResponse` (frames 919/921).
+2. **Initial registration and 5G-AKA.** The UE sends a `Registration Request` with its SUCI (frame 1336). The AMF requests authentication from the AUSF, which obtains a 5G HE authentication vector from the UDM; the UDM reads K and OPc through the UDR. The UE verifies AUTN and answers with RES\*, which the AUSF compares with XRES\* before returning K<sub>SEAF</sub> and the SUPI to the AMF (frames 1472–1504).
+3. **NAS security context.** The AMF sends `Security Mode Command` selecting 128-5G-IA2 and 5G-EA0 (frame 1506); the UE answers with `Security Mode Complete` (frame 1509). The AMF provides K<sub>gNB</sub> to the gNodeB in `InitialContextSetupRequest`, which also carries the `Registration Accept` (frame 1612).
+4. **PDU session establishment.** The UE requests a session for DNN `internet` (frame 1621). The SMF allocates `10.45.0.5`, creates the PFCP session in the UPF (frames 1663/1664), and the AMF requests radio and N3 resources from the gNodeB with `PDUSessionResourceSetupRequest` (frame 1685). The gNodeB downlink tunnel endpoint is then installed in the UPF (frame 1694).
+5. **User plane.** IP packets from `uesimtun0` are carried in GTP-U between the gNodeB and the UPF (frames 1720–2439) and terminate at `ogstun` (`10.45.0.1`).
+
+---
+
+## 7. References
+
+* Open5GS documentation: <https://open5gs.org/open5gs/docs/>
+* UERANSIM documentation: <https://github.com/aligungr/UERANSIM/wiki>
+* 3GPP TS 23.501 (system architecture), TS 23.502 (procedures), TS 24.501 (NAS), TS 29.244 (PFCP), TS 29.281 (GTP-U), TS 29.521 (BSF), TS 33.501 (security), TS 38.413 (NGAP).

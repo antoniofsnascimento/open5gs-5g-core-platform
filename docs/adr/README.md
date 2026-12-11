@@ -1,7 +1,11 @@
-# Architecture Decision Records (ADRs)
+# Architecture Decision Records
 
-This directory contains the formal Architecture Decision Records for the 5G Standalone (5G SA) Network Emulation Platform.
+This directory contains the Architecture Decision Records (ADRs) of the 5G Standalone emulation platform. Each record states the context of a decision, the options considered, the decision taken and its consequences.
 
-## Index of Records
-
-* [ADR-001: Adoption of 5G Standalone (SA) Architecture and Docker Containerization](0001-5g-sa-core-architecture-docker-containerization.md) — *Accepted (2026-11-05)*
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [ADR-001](0001-5g-sa-core-architecture-docker-containerization.md) | Adoption of a 5G Standalone architecture with containerised network functions | Accepted | 2026-11-05 |
+| [ADR-002](0002-qos-differentiation-with-two-pdu-sessions.md) | QoS differentiation with two PDU sessions and Non-GBR default 5QIs | Accepted | 2026-11-19 |
+| [ADR-003](0003-idle-mode-mobility-instead-of-handover.md) | Evaluation of idle-mode mobility in place of intra-AMF handover | Accepted | 2026-11-19 |
+| [ADR-004](0004-qos-measurement-methodology.md) | QoS measurement methodology and experimental records | Accepted | 2026-11-19 |
+| [ADR-005](0005-laboratory-security-configuration.md) | Security configuration of the laboratory deployment | Accepted | 2026-11-19 |

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Automated 5G Standalone (SA) Multi-gNodeB Mobility & N2/N3 Path Switchover Verification (Phase 6)
-# Validates dual-cell coverage, N2 UEContextRelease (CM-IDLE), Cell Reselection, and NAS Service Request switchover
+# Multi-gNodeB idle-mode mobility verification (Phase 6)
+# UERANSIM v3.2.6 has no handover procedure, so the UE is moved to CM-IDLE on gNB1,
+# gNB1 is stopped to force reselection, and the UE comes back through gNB2 with a
+# NAS Service Request. This exercises the N3 path switch, not an intra-AMF handover.
 
 set -euo pipefail
 
@@ -15,7 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CAPTURES_DIR="${PROJECT_ROOT}/captures"
 CAPTURE_MODE=false
-PCAP_FILE="5g_sa_mobility_handover.pcap"
+PCAP_FILE="5g_sa_idle_mobility.pcap"
 CAPTURE_CONTAINER="5g-mobility-capture"
 
 if [ "${1:-}" = "--capture" ]; then
@@ -25,7 +27,7 @@ if [ "${1:-}" = "--capture" ]; then
     fi
 fi
 
-echo -e "${BLUE}5G SA Phase 6 - Multi-gNodeB Mobility & N2/N3 Path Switchover Verification${NC}"
+echo -e "${BLUE}5G SA Phase 6 - Multi-gNodeB Idle-Mode Mobility (CM-IDLE + Service Request) Verification${NC}"
 echo ""
 
 if [ "${CAPTURE_MODE}" = true ]; then
@@ -89,7 +91,7 @@ COVERAGE=$(docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "coverage"
 if echo "${GNB2_LOG}" | grep -Fq "NG Setup procedure is successful" && \
    echo "${COVERAGE}" | grep -Fq "0000000000000010" && \
    echo "${COVERAGE}" | grep -Fq "0000000000000020"; then
-    echo -e "${GREEN}PASS${NC} (Both NCI 0x10 and NCI 0x20 detected at -1 dBm)"
+    echo -e "${GREEN}PASS${NC} (nr-cli coverage lists NCI 0x10 and NCI 0x20)"
 else
     echo -e "${RED}FAIL${NC} (Dual-cell coverage not detected)"
     exit 1
@@ -115,8 +117,9 @@ else
     exit 1
 fi
 
-# 4. Execute Inter-gNodeB Cell Reselection & NAS Service Request Switchover to gNodeB 2 (10.5.0.101)
-echo -n "[4/6] Performing Cell Reselection & N3 Tunnel Switchover to gNodeB 2 (10.5.0.101)... "
+# 4. Stop gNB1 so the only remaining cell is gNB2, then wake the UE with uplink data
+# (UERANSIM has no radio measurements, so reselection cannot be driven by signal level)
+echo -n "[4/6] Stopping gNB1 (forced reselection) & Service Request via gNodeB 2 (10.5.0.101)... "
 docker compose -f "${PROJECT_ROOT}/docker-compose.yaml" stop ueransim-gnb &>/dev/null
 sleep 4
 
@@ -136,7 +139,7 @@ else
 fi
 
 # 5. Verify Session Continuity (Zero IP Change) and User-Plane Forwarding via gNodeB 2
-echo -n "[5/6] Verifying IP Continuity & User-Plane GTP-U Forwarding via gNodeB 2... "
+echo -n "[5/6] Verifying UE IPs unchanged & session 1 user plane via gNodeB 2... "
 UE_STATUS_AFTER=$(docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "status" 2>/dev/null)
 TMSI_AFTER=$(echo "${UE_STATUS_AFTER}" | awk '/tmsi:/ {print $2}')
 IP0_AFTER=$(docker exec ueransim-ue ip -4 addr show uesimtun0 | awk '/inet / {split($2,a,"/"); print a[1]}')
@@ -145,7 +148,7 @@ IP1_AFTER=$(docker exec ueransim-ue ip -4 addr show uesimtun1 | awk '/inet / {sp
 if [ "${IP0_BEFORE}" = "${IP0_AFTER}" ] && [ "${IP1_BEFORE}" = "${IP1_AFTER}" ] && \
    docker exec ueransim-ue ping -I uesimtun0 -c 3 -i 0.2 -W 2 10.45.0.1 &>/dev/null; then
     RTT_GNB2=$(docker exec ueransim-ue ping -I uesimtun0 -c 3 -i 0.2 -W 2 10.45.0.1 2>/dev/null | tail -1 | awk -F '/' '{print $5}')
-    echo -e "${GREEN}PASS${NC} (IPs unchanged: ${IP0_AFTER}, ${IP1_AFTER} | 0% loss, RTT: ${RTT_GNB2} ms)"
+    echo -e "${GREEN}PASS${NC} (IPs unchanged: ${IP0_AFTER}, ${IP1_AFTER} | uesimtun0 0% loss, RTT: ${RTT_GNB2} ms)"
 else
     echo -e "${RED}FAIL${NC} (Session IP changed or GTP-U forwarding failed on gNB2)"
     exit 1
@@ -166,4 +169,4 @@ if [ "${CAPTURE_MODE}" = true ]; then
 fi
 
 echo ""
-echo -e "${GREEN}All Phase 6 multi-gNodeB mobility and N2/N3 path switchover checks passed successfully.${NC}"
+echo -e "${GREEN}All Phase 6 idle-mode mobility checks passed (no handover procedure is executed; see docs/mobility-analysis.md).${NC}"

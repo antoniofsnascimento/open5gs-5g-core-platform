@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Automated 5G Standalone (SA) 5G-AKA Cryptographic & NAS Security Audit Suite (Phase 7)
-# Independently recomputes Milenage f1..f5, 3GPP TS 33.501 KDF hierarchy, and 128-5G-IA2 AES-CMAC
-# and verifies bit-for-bit compliance against captured control-plane and SBI wire traces.
+# Recomputes Milenage f1..f5, the TS 33.501 KDF hierarchy and 128-5G-IA2 AES-CMAC from the
+# K/OPc/SQN/RAND visible in the captured SBI traffic and checks that Open5GS produced the same
+# values on the wire. The inputs come from the same capture, so this verifies consistency of the
+# implementation, not secrecy; checks 3-6 report the confidentiality findings.
 
 set -euo pipefail
 
@@ -16,7 +18,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CAPTURES_DIR="${PROJECT_ROOT}/captures"
 REG_PCAP="${1:-${CAPTURES_DIR}/5g_sa_registration.pcap}"
-MOB_PCAP="${CAPTURES_DIR}/5g_sa_mobility_handover.pcap"
+MOB_PCAP="${CAPTURES_DIR}/5g_sa_idle_mobility.pcap"
 
 if [ ! -f "${REG_PCAP}" ]; then
     echo -e "${RED}Error: Registration capture not found at ${REG_PCAP}${NC}"
@@ -27,7 +29,7 @@ echo -e "${BLUE}5G SA Phase 7 - 5G-AKA Cryptographic Hierarchy & NAS Security Au
 echo ""
 
 # 1. Extract Captured Cryptographic Artifacts from Wire Trace via Containerized TShark
-echo -n "[1/5] Extracting captured 5G-AKA vectors, NAS MACs, and KgNB from pcap... "
+echo -n "[1/6] Extracting captured 5G-AKA vectors, NAS MACs, and KgNB from pcap... "
 
 PCAP_DIR="$(cd "$(dirname "${REG_PCAP}")" && pwd)"
 PCAP_NAME="$(basename "${REG_PCAP}")"
@@ -40,7 +42,7 @@ AUSF_RES_JSON=\$(tshark -r /captures/${PCAP_NAME} -Y 'http2.data.data && ip.src 
 SMC_PDU=\$(tshark -r /captures/${PCAP_NAME} -Y 'nas_5gs.mm.message_type == 0x5d' -T fields -e ngap.NAS_PDU | head -n 1 | tr -d ':')
 SMP_PDU=\$(tshark -r /captures/${PCAP_NAME} -Y 'ngap.procedureCode == 46' -T fields -e ngap.NAS_PDU | sed -n '2p' | tr -d ':')
 ICS_KGNB=\$(tshark -r /captures/${PCAP_NAME} -Y 'ngap.procedureCode == 14 && ngap.SecurityKey' -T fields -e ngap.SecurityKey | head -n 1 | tr -d ':')
-SUCI_TYPE=\$(tshark -r /captures/${PCAP_NAME} -Y 'nas_5gs.mm.message_type == 0x41' -T fields -e nas_5gs.mm.type_id | head -n 1)
+SUCI_TYPE=\$(tshark -r /captures/${PCAP_NAME} -Y 'nas_5gs.mm.message_type == 0x41' -T fields -e nas-5gs.mm.type_id | head -n 1)
 
 echo \"UDR_JSON=\${UDR_JSON}\"
 echo \"UDM_JSON=\${UDM_JSON}\"
@@ -51,11 +53,12 @@ echo \"SMP_PDU=\${SMP_PDU}\"
 echo \"ICS_KGNB=\${ICS_KGNB}\"
 echo \"SUCI_TYPE=\${SUCI_TYPE}\"
 ")
+SUCI_TYPE_VALUE=$(echo "${EXTRACTED}" | awk -F'=' '/^SUCI_TYPE=/ {print $2}')
 echo -e "${GREEN}OK${NC}"
 echo ""
 
 # 2. Run Cryptographic Verification Engine (Milenage + 3GPP TS 33.501 KDFs + 128-5G-IA2 AES-CMAC)
-echo -e "${CYAN}[2/5] Auditing Milenage (TS 35.206) & 3GPP TS 33.501 Key Hierarchy...${NC}"
+echo -e "${CYAN}[2/6] Auditing Milenage (TS 35.206) & 3GPP TS 33.501 Key Hierarchy...${NC}"
 
 python3 - "${EXTRACTED}" <<'PYEOF'
 import sys, json, re, subprocess, hashlib, hmac
@@ -209,42 +212,98 @@ if not all_ok:
 PYEOF
 echo ""
 
-# 3. Audit Subscriber Identity Privacy (SUCI vs Cleartext IMSI & 5G-GUTI Temporal Pseudonym)
-echo -n "[3/5] Auditing Identity Privacy (SUCI in Initial Reg & 5G-S-TMSI in Service Req)... "
-SUCI_STR=$(echo "${EXTRACTED}" | awk -F'=' '/UDR_JSON/ {print $0}')
-GUTI_CHECK=$(docker exec ueransim-ue nr-cli imsi-999700000000001 --exec "status" 2>/dev/null | awk '/tmsi:/ {print $2}' || true)
-if echo "${EXTRACTED}" | grep -Fq "SUCI_TYPE=1" && [ -n "${GUTI_CHECK}" ]; then
-    echo -e "${GREEN}PASS${NC} (Mobile Identity Type=1 [SUCI], Active 5G-TMSI=${GUTI_CHECK})"
+# The remaining checks report security findings of this lab configuration. A finding
+# does not stop the audit: it documents a weakness that the platform accepts on purpose
+# (e.g. null ciphering to keep NAS readable) or that still has to be fixed.
+FINDINGS=()
+
+run_capture_tshark() {
+    docker run --rm -v "${PCAP_DIR}:/captures:ro" nicolaka/netshoot \
+        tshark -o nas-5gs.null_decipher:TRUE -r "/captures/${PCAP_NAME}" "$@"
+}
+
+# Prints the bit lines nested under the first matching IE header in tshark -V output.
+# awk reads to the end instead of exiting early, so no writer gets SIGPIPE under pipefail.
+ie_lines() {
+    local frame_filter="$1" ie_header="$2" dissection
+    # Store the dissection first so a tshark error is not masked inside the pipeline
+    dissection=$(run_capture_tshark -Y "${frame_filter}" -V)
+    echo "${dissection}" | awk -v header="${ie_header}" '
+        index($0, header) && !inside && !finished { inside = 1; match($0, /^ */); depth = RLENGTH; next }
+        inside { match($0, /^ */); if (RLENGTH <= depth) { inside = 0; finished = 1; next } sub(/^ +/, ""); print }' \
+        | grep -vE '^(Element ID|Length):'
+}
+
+# 3. Identity privacy: the SUCI only conceals the MSIN when a non-null protection scheme is used
+echo -n "[3/6] Auditing Identity Privacy (SUCI protection scheme & 5G-S-TMSI)... "
+SUCI_SCHEME=$(run_capture_tshark -Y "ngap.procedureCode == 15 && nas-5gs.mm.message_type == 0x41" \
+    -T fields -e nas-5gs.mm.suci.scheme_id | head -n 1)
+if [ "${SUCI_TYPE_VALUE:-}" != "1" ]; then
+    echo -e "${RED}FAIL${NC} (Initial Registration Request does not carry a SUCI)"
+    exit 1
+elif [ "${SUCI_SCHEME}" = "0" ]; then
+    echo -e "${YELLOW}FINDING${NC} (SUCI uses the null protection scheme: the MSIN travels in clear, so the identity is not concealed)"
+    FINDINGS+=("SUCI null scheme (TS 33.501 clauses 5.2.5 and 6.12.2): configure ECIES Profile A/B in the UE to conceal the MSIN")
 else
-    echo -e "${RED}FAIL${NC} (Identity privacy check failed)"
+    echo -e "${GREEN}PASS${NC} (SUCI protection scheme ${SUCI_SCHEME}, MSIN concealed)"
+fi
+if [ -f "${MOB_PCAP}" ]; then
+    SERVICE_REQUEST_IDENTITY=$(docker run --rm -v "${CAPTURES_DIR}:/captures:ro" nicolaka/netshoot \
+        tshark -o nas-5gs.null_decipher:TRUE -r "/captures/$(basename "${MOB_PCAP}")" \
+        -Y "nas-5gs.mm.message_type == 0x4c" -T fields -e nas-5gs.mm.type_id | head -n 1 | cut -d',' -f1)
+    if [ "${SERVICE_REQUEST_IDENTITY}" = "4" ]; then
+        echo "  -> Service Request in $(basename "${MOB_PCAP}") identifies the UE by 5G-S-TMSI only"
+    fi
+fi
+
+# 4. Bidding-down protection: the capabilities replayed in the integrity-protected SMC
+# must equal those the UE sent in the Registration Request
+echo -n "[4/6] Auditing Anti-Bidding-Down Protection (Replayed vs. Sent UE Security Capabilities)... "
+SENT_CAPABILITIES=$(ie_lines "ngap.procedureCode == 15 && nas-5gs.mm.message_type == 0x41" "UE security capability")
+REPLAYED_CAPABILITIES=$(ie_lines "nas-5gs.mm.message_type == 0x5d" "Replayed UE security capabilities")
+if [ -n "${SENT_CAPABILITIES}" ] && [ "${SENT_CAPABILITIES}" = "${REPLAYED_CAPABILITIES}" ]; then
+    echo -e "${GREEN}PASS${NC} ($(echo "${SENT_CAPABILITIES}" | wc -l | tr -d ' ') capability bits identical, $(echo "${SENT_CAPABILITIES}" | grep -c ': Supported') of them supported)"
+else
+    echo -e "${RED}FAIL${NC} (Replayed capabilities differ from the ones sent by the UE)"
+    diff <(echo "${SENT_CAPABILITIES}") <(echo "${REPLAYED_CAPABILITIES}") || true
     exit 1
 fi
 
-# 4. Audit Anti-Bidding-Down Protection in NAS Security Mode Command
-echo -n "[4/5] Auditing Anti-Bidding-Down Protection (Replayed UE Security Capabilities)... "
-SMC_REPLAY=$(docker run --rm -v "${PCAP_DIR}:/captures:ro" nicolaka/netshoot \
-    tshark -r "/captures/${PCAP_NAME}" -Y "nas_5gs.mm.message_type == 0x5d" -V | grep -c "Replayed UE security capabilities" || true)
-if [ "${SMC_REPLAY}" -ge 1 ]; then
-    echo -e "${GREEN}PASS${NC} (Replayed UE Security Capabilities verified inside integrity-protected SMC)"
-else
-    echo -e "${RED}FAIL${NC} (Replayed UE Security Capabilities missing)"
-    exit 1
-fi
-
-# 5. Live Negative Security Audit: Rogue Subscriber Rejection on AUSF / UDM SBI
-echo -n "[5/5] Testing Rogue Subscriber Rejection via Nausf_UEAuthentication SBI... "
-ROGUE_RESP=$(docker exec open5gs-amf curl --http2-prior-knowledge -s -w "\nHTTP_CODE:%{http_code}" \
+# 5. Negative test: an unknown subscriber must be refused by the home network
+echo -n "[5/6] Testing Rogue Subscriber Rejection via Nausf_UEAuthentication SBI... "
+ROGUE_RESPONSE=$(docker exec open5gs-amf curl --http2-prior-knowledge -s -w "\nHTTP_CODE:%{http_code}" \
     -X POST "http://10.5.0.50:7777/nausf-auth/v1/ue-authentications" \
     -H "Content-Type: application/json" \
     -d '{"supiOrSuci":"suci-0-999-70-0000-0-0-9999999999","servingNetworkName":"5G:mnc070.mcc999.3gppnetwork.org"}' || true)
-HTTP_CODE=$(echo "${ROGUE_RESP}" | awk -F':' '/HTTP_CODE/ {print $2}')
-
-if [ "${HTTP_CODE}" = "400" ] || [ "${HTTP_CODE}" = "403" ] || [ "${HTTP_CODE}" = "404" ] || [ "${HTTP_CODE}" = "500" ]; then
-    echo -e "${GREEN}PASS${NC} (Rogue SUCI rejected by AUSF/UDM with HTTP ${HTTP_CODE})"
+HTTP_CODE=$(echo "${ROGUE_RESPONSE}" | awk -F':' '/HTTP_CODE/ {print $2}')
+# Only an explicit refusal counts; a 5xx would mean the request broke something, not that it was rejected.
+if [ "${HTTP_CODE}" = "403" ] || [ "${HTTP_CODE}" = "404" ]; then
+    echo -e "${GREEN}PASS${NC} (Rogue SUCI rejected with HTTP ${HTTP_CODE})"
 else
-    echo -e "${RED}FAIL${NC} (Unexpected HTTP status ${HTTP_CODE} for rogue SUCI)"
+    echo -e "${RED}FAIL${NC} (Expected HTTP 403/404 for rogue SUCI, got '${HTTP_CODE}')"
     exit 1
 fi
 
+# 6. Confidentiality of NAS and SBI in this deployment
+echo "[6/6] Auditing NAS and SBI confidentiality..."
+SMC_DISSECTION=$(run_capture_tshark -Y "nas-5gs.mm.message_type == 0x5d" -V)
+SELECTED_ENCRYPTION=$(echo "${SMC_DISSECTION}" | awk -F': ' '/Type of ciphering algorithm/ && !found {print $2; found = 1}')
+if echo "${SELECTED_ENCRYPTION}" | grep -Fq "5G-EA0"; then
+    echo -e "  -> NAS ciphering: ${YELLOW}FINDING${NC} (${SELECTED_ENCRYPTION}; amf.yaml ciphering_order starts with NEA0)"
+    FINDINGS+=("NAS null ciphering (5G-EA0) although the UE supports EA1-EA3: kept on purpose so NAS stays readable in Wireshark")
+else
+    echo -e "  -> NAS ciphering: ${GREEN}PASS${NC} (${SELECTED_ENCRYPTION})"
+fi
+if echo "${EXTRACTED}" | grep -Fq '"encPermanentKey"'; then
+    echo -e "  -> SBI transport: ${YELLOW}FINDING${NC} (h2c without TLS: K and OPc readable on the wire, UDR -> UDM)"
+    FINDINGS+=("SBI over cleartext HTTP/2: subscriber K/OPc and derived keys visible on the Docker bridge (TS 33.501 clause 13.1.0)")
+fi
+
 echo ""
-echo -e "${GREEN}All Phase 7 5G-AKA cryptographic hierarchy and NAS security audit checks passed successfully.${NC}"
+echo -e "${GREEN}Cryptographic checks matched and the active checks passed.${NC}"
+if [ "${#FINDINGS[@]}" -gt 0 ]; then
+    echo -e "${YELLOW}${#FINDINGS[@]} security finding(s) in this configuration:${NC}"
+    for finding in "${FINDINGS[@]}"; do
+        echo "  - ${finding}"
+    done
+fi

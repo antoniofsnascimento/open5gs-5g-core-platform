@@ -1,0 +1,9 @@
+qdisc htb 1: root refcnt 2 r2q 100 default 0x20 direct_packets_stat 0 direct_qlen 500
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc sfq 10: parent 1:10 limit 127p quantum 1500b depth 127 divisor 1024 perturb 10sec 
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc bfifo 20: parent 1:20 limit 256Kb
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
